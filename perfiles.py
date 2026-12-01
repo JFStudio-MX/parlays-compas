@@ -84,6 +84,31 @@ def tabla_de_resumen(s):
     return {"grupos": grupos} if grupos else None
 
 
+LIGAS_ES = {"Spanish LALIGA 2": "LaLiga 2", "English League One": "League One (Inglaterra)",
+            "English League Two": "League Two (Inglaterra)", "Italian Serie B": "Serie B (Italia)",
+            "German 2. Bundesliga": "2. Bundesliga", "French Ligue 2": "Ligue 2 (Francia)"}
+
+
+PAISES = {"Spanish": "España", "German": "Alemania", "Italian": "Italia", "English": "Inglaterra", "French": "Francia",
+          "Dutch": "Países Bajos", "Portuguese": "Portugal", "Scottish": "Escocia", "Belgian": "Bélgica", "Turkish": "Turquía",
+          "Mexican": "México", "Brazilian": "Brasil", "Argentine": "Argentina", "Saudi": "Arabia", "Japanese": "Japón",
+          "Austrian": "Austria", "Swiss": "Suiza", "Greek": "Grecia", "Danish": "Dinamarca"}
+
+
+def nombre_liga(lh, resumen, respaldo):
+    """Nombre de la liga del equipo: la de la app; si no la cubre, la que dice ESPN ('8th in Spanish LALIGA 2')."""
+    if lh in LIGAS:
+        return LIGAS[lh][1]
+    m = re.match(r"^(?:T-)?\d+(?:st|nd|rd|th) in (.+)$", (resumen or "").strip())
+    if not m:
+        return f"{respaldo} · otras divisiones"
+    n = m.group(1)
+    if n in LIGAS_ES:
+        return LIGAS_ES[n]
+    pais, _, resto = n.partition(" ")
+    return f"{resto} ({PAISES[pais]})" if pais in PAISES and resto else n
+
+
 def _resultados(eventos, tid, tipo, rivales):
     """Temporada completa desde el calendario: [fecha, rival abbr, rival id, local, gf, gc, comp].
     El nombre y logo de cada rival van una sola vez en rivales['tipo:id'] = [nombre, logo]."""
@@ -211,6 +236,7 @@ def armar(juegos, calendarios, recs_equipo, lesiones, regs):
                 "k": k, "id": tid, "tipo": tipo, "base": base, "nombre": e.get("nombre"), "corto": e.get("corto"),
                 "abbr": e.get("abbr"), "logo": e.get("logo"), "color": e.get("color"),
                 "liga": lh if lh and lh != "all" else g["liga"], "ligas": [g["liga"]],
+                "liga_nombre": nombre_liga(lh, info.get("standingSummary"), g["liga_nombre"]),
                 "lugar": lugar_es(info.get("standingSummary"), LIGAS[lh][1] if base == "futbol" and lh in LIGAS else None), "record": info.get("recordSummary") or "",
                 "res": _resultados(eventos, tid, tipo, rivales), "det": det, "jug": pids, "les": les, "prox": [g["id"]],
                 "app": _app_txt(app.get((tipo, "eq", tid))),
