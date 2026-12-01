@@ -4,7 +4,7 @@ y lleva tus apuestas (las que registras en la página o que me pasas por el chat
 import json
 from datetime import timedelta
 
-from nucleo import (DATOS, PA_UMBRAL, a_mx, cargar_partido, casa_cubre, es_ganador, escribir_json, evaluar_regla,
+from nucleo import (DATOS, PA_UMBRAL, a_mx, cargar_partido, casa_cubre, decimal, es_ganador, escribir_json, evaluar_regla,
                     leer_json, media, pago_anticipado)
 
 HIST = DATOS / "historial.json"                # picks recomendados: clave -> registro
@@ -40,7 +40,8 @@ def guardar(picks_cats, juegos, parlays_hoy, ahora):
         if viejo and viejo["estado"] != "pendiente":
             continue
         h[k] = {**info_juego(j), "clave": k, "texto": p["texto"], "deporte": p["deporte"], "clase": p["clase"],
-                "est": p["est"], "est_pa": (p.get("pa") or {}).get("est"), "momio": p.get("momio"),
+                "est": p["est"], "est0": p.get("est0", p["est"]), "est_pa": (p.get("pa") or {}).get("est"),
+                "momio": p.get("momio"), "m_est": p.get("m_est"), "p_mkt": p.get("p_mkt"),
                 "real": p.get("real"), "regla": p["regla"], "estado": "pendiente",
                 "cats": sorted(set(cats) | set((viejo or {}).get("cats", []))),
                 "creado": (viejo or {}).get("creado") or ahora.isoformat()}
@@ -50,10 +51,14 @@ def guardar(picks_cats, juegos, parlays_hoy, ahora):
     hoy = ahora.date().isoformat()
     for pl in parlays_hoy:
         k = f"{hoy}|{pl['nombre']}"
+        # se congela en cuanto empieza el primer partido del que YA estaba guardado (antes se miraba el nuevo,
+        # que nunca trae partidos empezados, y se reescribía cada 15 min hasta quedar con 2 patas a medianoche)
+        if k in s:
+            previas = [h.get(c) for c in s[k]["legs"]]
+            inicio = min((a_mx(r["fecha"]) for r in previas if r), default=None)
+            if inicio and inicio <= ahora:
+                continue
         legs = pl["legs_picks"]
-        # se congela en cuanto empieza su primer partido
-        if k in s and min(a_mx(juegos[q["juego"]]["fecha"]) for q in legs if q["juego"] in juegos) <= ahora:
-            continue
         s[k] = {"clave": k, "fecha": hoy, "nombre": pl["nombre"], "legs": [clave(q) for q in legs],
                 "textos": [q["texto"] for q in legs], "dec": pl["dec"], "prob": pl["prob"], "creado": ahora.isoformat()}
     escribir_json(SUGERIDOS, s)
@@ -124,29 +129,70 @@ def calificar(ahora):
     return n
 
 
+def calificadas():
+    """Lo ya calificado (ganó/perdió), para la corrección (calibrar.py)."""
+    return [r for r in leer_json(HIST, {}).values() if r["estado"] in ("gano", "perdio")]
+
+
+def factor_pa():
+    """Cuánto del Pago Anticipado que suma la app de verdad se cobra: lo que salvó entre lo que decía que
+    salvaría (con un 'prior' de 3 salvadas para no brincar con pocos datos)."""
+    rs = [r for r in calificadas() if r.get("est_pa") and r["est_pa"] > r["est"]]
+    esperado = sum(r["est_pa"] - r["est"] for r in rs)
+    salvadas = sum(1 for r in rs if r["estado"] == "perdio" and r.get("pa"))
+    return round(min(1.5, max(0.2, (salvadas + 3) / (esperado + 3))), 3)
+
+
 # --------------------------------------------------------------------------- resumen para la página
+
+def visible(r):
+    """Se mostró en la página (las 'sombra:' son joyitas apagadas que solo se califican)."""
+    return any(not c.startswith("sombra:") for c in r.get("cats", []))
+
+
+def momio_casa(r):
+    """Momio de la casa para medir ganancia: el real o el que debería dar según ganador y total (≈)."""
+    return r.get("momio") or r.get("m_est")
+
 
 def _grupo(rs, usar_pa=False):
     ok = lambda r: r["estado"] == "gano" or (usar_pa and r.get("pa"))
     n = len(rs)
     g = sum(1 for r in rs if ok(r))
-    return {"n": n, "g": g, "pct": round(g / n, 3) if n else None,
-            "est": round(media([(r.get("est_pa") if usar_pa and r.get("est_pa") else r["est"]) for r in rs]) or 0, 3)}
+    out = {"n": n, "g": g, "pct": round(g / n, 3) if n else None,
+           "est": round(media([(r.get("est_pa") if usar_pa and r.get("est_pa") else r["est"]) for r in rs]) or 0, 3)}
+    # ganancia con $100 a cada una, solo con momio de la casa (en props sin momio real no se puede saber)
+    con = [r for r in rs if momio_casa(r)]
+    if len(con) >= 10:
+        out["m_n"] = len(con)
+        out["neto"] = round(sum(100 * (decimal(momio_casa(r)) - 1) if ok(r) else -100 for r in con))
+    return out
 
 
 NOMBRES_CAT = {"candado": "Candados", "joyita:valor": "Joyitas · valor", "joyita:tipica": "Joyitas · línea típica",
                "joyita:sin_estrella": "Joyitas · sin la estrella", "joyita:rol": "Joyitas · rol nuevo",
                "joyita:matchup": "Joyitas · matchup", "combinada": "Combinadas",
                "casi_candado": "Casi candados", "joyita:mercado": "Joyitas · vs mercado estimado",
-               "joyita:partido": "Joyitas · la mejor del partido"}
+               "joyita:partido": "Joyitas · la mejor del partido", "joyita:arbitro": "Joyitas · árbitro",
+               "pool": "Patas de parlay"}
 
 
 def resumen(usar_pa=True):
     h = leer_json(HIST, {})
-    cal = [r for r in h.values() if r["estado"] in ("gano", "perdio")]
+    todas = [r for r in h.values() if r["estado"] in ("gano", "perdio")]
+    cal = [r for r in todas if visible(r)]
+    # joyitas en sombra: la corrección las apagó; aquí se ve si la historia sola sí atinaba
+    obs = {}
+    for r in todas:
+        if visible(r):
+            continue
+        for c in r.get("cats", []):
+            obs.setdefault(c.replace("sombra:", "", 1), []).append(r)
     por_cat = {}
     for r in cal:
         for c in r.get("cats", []):
+            if c.startswith("sombra:"):
+                continue
             if c.startswith("parlay:"):
                 c = "pata de parlay"
             por_cat.setdefault(c, []).append(r)
@@ -161,7 +207,7 @@ def resumen(usar_pa=True):
             g = _grupo(rs)
             calib.append({"rango": f"{int(a * 100)}–{min(int(b * 100), 100)}%", **g})
     # Pago Anticipado: cuántas veces salvó un "gana" que se perdió
-    ml = [r for r in h.values() if r["estado"] in ("gano", "perdio") and es_ganador(r["regla"]) and r["tipo"] in PA_UMBRAL]
+    ml = [r for r in cal if es_ganador(r["regla"]) and r["tipo"] in PA_UMBRAL]
     salvadas = sum(1 for r in ml if r["estado"] == "perdio" and r.get("pa"))
     # parlays sugeridos
     s = leer_json(SUGERIDOS, {})
@@ -195,9 +241,13 @@ def resumen(usar_pa=True):
             g["neto"] += 100 * (p["dec"] - 1)
         else:
             g["neto"] -= 100
-    recientes = sorted([r for r in h.values() if r["estado"] in ("gano", "perdio", "anulada")],
+    recientes = sorted([r for r in h.values() if r["estado"] in ("gano", "perdio", "anulada") and visible(r)],
                        key=lambda r: r["fecha"], reverse=True)[:80]
     return {
+        "observacion": [{"cat": NOMBRES_CAT.get(c, c), "n": len(rs), "g": sum(r["estado"] == "gano" for r in rs),
+                         "pct": round(sum(r["estado"] == "gano" for r in rs) / len(rs), 3),
+                         "est0": round(media([r.get("est0", r["est"]) for r in rs]), 3)}
+                        for c, rs in sorted(obs.items(), key=lambda kv: -len(kv[1]))],
         "total": _grupo(cal),
         "por_cat": [{"cat": NOMBRES_CAT.get(c, c.capitalize()), **_grupo(rs)} for c, rs in
                     sorted(por_cat.items(), key=lambda kv: -len(kv[1]))],

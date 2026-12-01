@@ -57,6 +57,9 @@ Datos gratis de ESPN: momios de DraftKings, resultados, jugadas, lesiones, pron�
   - Ganancia neta, cuántas pegaron, lo que tienes en juego y el tope del mes.
   - Calculadora de **cobertura** (cuánto apostar al otro lado de tu última pata para asegurar ganancia).
 - **Historial**: si la página atina. Lo que recomendó cada día se califica solo; ves el porcentaje real contra lo que decía, por tipo, deporte y nivel de confianza, y cuánto habrías ganado con cada parlay armado.
+  - **$100 c/u**: lo que habrías ganado o perdido con $100 en cada una, solo donde hay momio de la casa (real o el ≈ que debería dar por ganador y total). En props sin momio real no se puede saber.
+  - **Corrección automática** y **Apagadas (en observación)**: ver abajo.
+  - Los parlays armados se congelan cuando empieza su primer partido (antes se reescribían cada 15 min y se calificaba lo que quedaba a medianoche).
 
 ## Menú de arriba
 
@@ -84,7 +87,21 @@ Datos gratis de ESPN: momios de DraftKings, resultados, jugadas, lesiones, pron�
 
 - Momios con **≈** son aproximados: cámbialos por los de tu casa en Mi parlay.
 - **Momio justo**: lo que debería pagar según la historia. Si tu casa paga más, conviene.
-- La probabilidad mezcla la historia con lo que dice la casa (y en jugadores, con su promedio y lo que permite el rival). No es garantía.
+- La probabilidad mezcla la historia con lo que dice la casa (y en jugadores, con su promedio y lo que permite el rival), y luego se **corrige con lo que ha pegado la app** (abajo). No es garantía.
+
+## Corrección con el historial (`calibrar.py`, desde el 30 nov)
+
+- La primera semana (23–30 nov) la historia sola se pasaba ~10 puntos: decía 71% y pegaba 60%. Elegir la línea que pegó 9 de 10 también elige la suerte, y la suerte no se repite.
+- Ahora, en cada corrida, la app aprende de todo lo ya calificado cuánto se pasa cada **deporte** (NHL y NCAA americano eran los peores), cada **tipo de apuesta** (p. ej. tiros a gol en NHL, más de 0.5 tiros a puerta) y cada **categoría** (candados, cada joyita), y corrige la probabilidad de todo lo que viene. Lo reciente pesa más; un grupo con pocas apuestas casi no mueve nada.
+- Probado con los partidos del 28–30 nov sin que los viera: el error bajó y el promedio quedó a ~2 puntos de lo real (antes ~5).
+- **Con momio de la casa** (real, o el ≈ que debería dar por ganador y total) se parte de lo que dice la casa y solo se aleja si el historial demuestra que la historia de los equipos le gana. La primera semana pasó lo contrario: cuando la historia le ganaba a la casa por 6+ puntos (joyitas de valor) pegó 38%, menos que lo que decía la casa. Por eso ya casi no salen joyitas de valor ni de mercado, y la Lotería dice su probabilidad de verdad.
+- **Pago Anticipado**: lo que suma a cada "gana" también se ajusta con lo que de verdad ha salvado (en la nube salvó 1 de 39 la primera semana).
+- **La mejor del partido** solo sale si la historia por lo menos coincide con la casa.
+- En cada apuesta corregida 4 puntos o más, el "por qué" dice lo que decía la historia sola.
+- Candados (66% o más), casi candados (62%) y joyitas de jugador (60%) se eligen con la probabilidad corregida. Las joyitas de valor y de mercado tienen que seguir ganándole a la casa ya corregidas.
+- Las joyitas que la corrección apaga quedan **en observación**: no salen, pero se guardan y se califican; si mejoran, vuelven solas.
+- Las líneas de 0.5 tiros en fútbol (Playdoit no las da) ya no salen en joyitas ni en parlays, solo en la ficha del partido.
+- Arranca con 300 apuestas calificadas; con menos no corrige nada.
 
 ## Configuración (`datos/config.json`)
 
@@ -121,6 +138,7 @@ Mándale el parlay como lo metiste (casa, monto, momio total y cada pata). Lo ag
 | `contexto.py` | Descanso, enfrentamientos, clima, porteros, árbitros y lo que permite cada rival. |
 | `arbitros.py` | Quién pita y su promedio de tarjetas (football-data.co.uk: Premier, Championship, Escocia; sale 2–4 días antes de cada jornada). |
 | `historial.py` | Calificación automática y tus apuestas. |
+| `calibrar.py` | Corrección con el historial: aprende cuánto se pasa cada deporte, tipo de apuesta y categoría. |
 | `props_odds.py` | Momios reales de jugadores (The Odds API). |
 | `avisos.py` | Telegram. |
 | `servidor.py` | Servidor local: guarda apuestas, Stats/IA y el botón Actualizar. |

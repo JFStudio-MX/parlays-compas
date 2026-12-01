@@ -18,6 +18,46 @@ def nuevo_pick(**kw):
     return kw
 
 
+# Corrección con el historial (calibrar.Calibrador). parlays.py la pone; sin ella todo queda como antes.
+CAL = None
+JOYA_EST_MIN = 0.60     # joyitas de jugador: con la probabilidad ya corregida
+TIPICA_EST_MIN = 0.58   # línea típica (pagan ~-110): tiene que pegar más que eso
+
+
+def est_cat(p, cat):
+    """Probabilidad corregida de p como si fuera de la categoría cat (candado, joyita:valor…)."""
+    return CAL.prob(p, cat) if CAL and "est0" in p else p["est"]
+
+
+def con_pa(p, e, usar_pa=True):
+    """e + lo que suma el Pago Anticipado (si aplica), igual que est_de."""
+    if usar_pa and p.get("pa") and p.get("pa_ok", True):
+        return round(min(0.99, e + p["pa"]["extra"]), 3)
+    return e
+
+
+def poner_est(p, e):
+    p["est"] = e
+    p["justo"] = momio_prob(e)
+    if p.get("pa"):
+        p["pa"]["est"] = round(min(0.99, e + p["pa"]["extra"]), 3)
+
+
+def corregir(p):
+    """Antes de elegir nada: guarda lo que dice la historia sola (est0) y pone la probabilidad corregida."""
+    p.setdefault("est0", p["est"])
+    poner_est(p, est_cat(p, f"joyita:{p['joya']}" if p.get("joya") else "pool") if CAL else p["est"])
+
+
+def fijar_cat(p, cat):
+    """Ya elegido como candado/joyita: su probabilidad es la de esa categoría (la primera que le toque)."""
+    if p.get("cat"):
+        return
+    p["cat"] = cat
+    if CAL:
+        poner_est(p, est_cat(p, cat))
+
+
 def estimar(hits, n, p_mkt=None):
     # Con momio real, la casa pesa como 30 partidos: en ganador/hándicap/total casi siempre tiene razón,
     # y 15 de 20 en una muestra chica es en buena parte suerte.
@@ -571,7 +611,7 @@ def cumple_candado(p):
     if momio_pata(p) < MOMIO_MIN_CANDADO:
         return False
     return (p["hits"] / p["n"] >= (0.85 if p["clase"] == "equipo" else 0.9)
-            and p["h5"] >= p["n5"] - (1 if p["clase"] == "equipo" else 0) and p["est"] >= 0.66)
+            and p["h5"] >= p["n5"] - (1 if p["clase"] == "equipo" else 0) and est_cat(p, "candado") >= 0.66)
 
 
 def casi_candado(p):
@@ -584,7 +624,7 @@ def casi_candado(p):
         return False
     if momio_pata(p) < MOMIO_MIN_CANDADO:
         return False
-    return p["hits"] / p["n"] >= 0.8 and p["h5"] >= p["n5"] - 1 and p["est"] >= 0.62
+    return p["hits"] / p["n"] >= 0.8 and p["h5"] >= p["n5"] - 1 and est_cat(p, "casi_candado") >= 0.62
 
 
 def valor_candado(p):
@@ -624,46 +664,68 @@ LINEA_TIPICA = {"Ambos anotan: Sí", "Ambos anotan: No", "Más de 9.5 córners",
 MAX_VENTAJA = 0.15  # más que esto contra la casa casi siempre es el historial engañando (otra liga, otro nivel)
 
 
-def ventaja(p, usar_pa=True):
-    """Probabilidad nuestra menos la de la casa. A favor del visitante se descuentan 4 puntos: su historial
-    mezcla partidos en casa (donde rinde más) y la casa sí descuenta que va de visita."""
+def ventaja(p, usar_pa=True, e=None):
+    """Probabilidad nuestra (e, ya con PA; si no, la del pick) menos la de la casa. A favor del visitante se
+    descuentan 4 puntos: su historial mezcla partidos en casa (donde rinde más) y la casa sí descuenta que va de visita."""
     if p.get("sesgo_liga"):
         return -1.0  # a favor del muy inferior en un partido entre ligas: el historial no sirve
-    return est_de(p, usar_pa) - p["p_mkt"] - (0.04 if LADO_FAM.get(p["fam"]) == "V" else 0)
+    return (est_de(p, usar_pa) if e is None else e) - p["p_mkt"] - (0.04 if LADO_FAM.get(p["fam"]) == "V" else 0)
+
+
+def _joyita_equipo(p, usar_pa, e):
+    """Qué joyita de equipo sería con probabilidad e (ya con PA), o None."""
+    if p["clase"] != "equipo" or p["n"] < 12 or linea_sin_mercado(p):
+        return None
+    r = p["hits"] / p["n"]
+    if p.get("mkt_est"):  # sin momio real, pero con lo que la casa debería dar según el ganador y el total
+        edge = ventaja(p, usar_pa, e)
+        ok = 0.07 <= edge <= MAX_VENTAJA and p["m_est"] >= -250 and r >= 0.65 and not p.get("alerta")
+        return "mercado" if ok else None
+    if p["real"] and p["p_mkt"]:
+        edge = ventaja(p, usar_pa, e)
+        return "valor" if 0.06 <= edge <= MAX_VENTAJA and p["momio"] >= -200 and r >= 0.6 else None
+    if p["deporte"] == "futbol" and p["texto"] in LINEA_TIPICA and r >= 0.75:
+        return "tipica"
+    return None
 
 
 def es_joyita_equipo(p, usar_pa):
-    if p["clase"] != "equipo" or p["n"] < 12:
+    """Joyita de equipo. Primero con la historia sola (como antes); luego tiene que seguir siéndolo con la
+    probabilidad corregida por el historial de esa joyita. Si ya no, queda 'en sombra': no se muestra,
+    pero se guarda y se califica para ver si la joyita mejora."""
+    tipo0 = _joyita_equipo(p, usar_pa, con_pa(p, p.get("est0", p["est"]), usar_pa))
+    if not tipo0:
         return False
-    if p.get("mkt_est"):  # sin momio real, pero con lo que la casa debería dar según el ganador y el total
-        edge = ventaja(p, usar_pa)
-        if 0.07 <= edge <= MAX_VENTAJA and p["m_est"] >= -250 and p["hits"] / p["n"] >= 0.65 and not p.get("alerta"):
-            p["joya"] = "mercado"
-            p["score"] = edge * 0.9
-            p["razon"] = (f"Con los momios de ganador y total, la casa debería darle ~{p['p_mkt'] * 100:.0f}% "
-                          f"(≈ {p['m_est']:+d}); en los partidos recientes de los dos se cumplió {p['hits']}/{p['n']} "
-                          f"({p['hits'] / p['n'] * 100:.0f}%). Confirma el momio en tu casa.")
-            return True
+    e = est_cat(p, f"joyita:{tipo0}")
+    tipo = _joyita_equipo(p, usar_pa, con_pa(p, e, usar_pa))
+    if tipo == "tipica" and e < TIPICA_EST_MIN:
+        tipo = None
+    if tipo != tipo0:
+        p["sombra"] = f"joyita:{tipo0}"
         return False
-    if p["real"] and p["p_mkt"]:
-        e = est_de(p, usar_pa)
-        edge = ventaja(p, usar_pa)
-        if 0.06 <= edge <= MAX_VENTAJA and p["momio"] >= -200 and p["hits"] / p["n"] >= 0.6:
-            p["joya"] = "valor"
-            p["score"] = edge
-            con_pa = usar_pa and p.get("pa") and p["pa"]["extra"] > 0.01
-            p["razon"] = (f"La casa le da {p['p_mkt'] * 100:.0f}% de probabilidad; en los últimos partidos de los dos "
-                          f"equipos se cumplió {p['hits']}/{p['n']} ({p['hits'] / p['n'] * 100:.0f}%)."
-                          + (f" Con el Pago Anticipado sube a {e * 100:.0f}%." if con_pa else ""))
-            return True
-        return False
-    if p["deporte"] == "futbol" and p["texto"] in LINEA_TIPICA and p["hits"] / p["n"] >= 0.75:
-        p["joya"] = "tipica"
-        p["score"] = p["est"] - 0.5
+    ep = con_pa(p, e, usar_pa)
+    edge = ventaja(p, usar_pa, ep) if p.get("p_mkt") else 0
+    p["joya"] = tipo
+    if tipo == "mercado":
+        p["score"] = edge * 0.9
+        p["razon"] = (f"Con los momios de ganador y total, la casa debería darle ~{p['p_mkt'] * 100:.0f}% "
+                      f"(≈ {p['m_est']:+d}); en los partidos recientes de los dos se cumplió {p['hits']}/{p['n']} "
+                      f"({r_txt(p)}). Confirma el momio en tu casa.")
+    elif tipo == "valor":
+        p["score"] = edge
+        pa_txt = usar_pa and p.get("pa") and p["pa"]["extra"] > 0.01
+        p["razon"] = (f"La casa le da {p['p_mkt'] * 100:.0f}% de probabilidad; en los últimos partidos de los dos "
+                      f"equipos se cumplió {p['hits']}/{p['n']} ({r_txt(p)})."
+                      + (f" Con el Pago Anticipado sube a {ep * 100:.0f}%." if pa_txt else ""))
+    else:
+        p["score"] = e - 0.5
         p["razon"] = (f"Es una línea que normalmente se paga parejo (cerca de -110/+110) y se cumplió "
                       f"{p['hits']}/{p['n']} en los partidos recientes de ambos. Revisa el momio en tu casa.")
-        return True
-    return False
+    return True
+
+
+def r_txt(p):
+    return f"{p['hits'] / p['n'] * 100:.0f}%"
 
 
 def pool_parlays(todos):
@@ -675,7 +737,7 @@ def pool_parlays(todos):
               and ((p["real"] and p["momio"]) or (p["fam"] in ("spa_L", "spa_V") and p["hits"] / p["n"] >= 0.7)
                    or (p.get("mkt_est") and p["hits"] / p["n"] >= 0.7)
                    or (p["deporte"] == "ufc" and p["hits"] / p["n"] >= 0.7))]
-    cond = lambda p: p["n"] >= 7 and not p.get("alerta") and p["hits"] / p["n"] >= 0.8
+    cond = lambda p: p["n"] >= 7 and not p.get("alerta") and p["hits"] / p["n"] >= 0.8 and not linea_sin_mercado(p)
     jug = mejor_por_familia([p for p in todos if p["clase"] == "jugador" and not p.get("joya")], cond)
     fam = {(p["juego"], p["fam"]): p["orden"] for p in jug}
     extra = [p for p in todos if p["clase"] == "jugador" and not p.get("joya") and cond(p)

@@ -12,6 +12,7 @@ Uso:
 """
 import argparse
 import json
+import math
 import sys
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +20,7 @@ from datetime import datetime, timedelta
 
 import arbitros as fd_arbitros
 import avisos
+import calibrar
 import contexto
 import historial
 import mercados
@@ -325,6 +327,44 @@ def poner_contexto(g, picks, arbitros, prom_tarjetas):
                         + f". Se cumplió {q['hits']}/{q['n']} en los partidos de ambos."))
 
 
+# --------------------------------------------------------------------------- corrección (para la página)
+
+TIPO_EQ = {"ml": "ganador", "dc": "doble oportunidad", "emp": "empate", "hcp": "hándicap", "total_o": "total: más de",
+           "total_u": "total: menos de", "m1_o": "1a mitad: más de", "m1_u": "1a mitad: menos de",
+           "m1mg": "hándicap 1a mitad", "pf": "puntos/goles de un equipo", "btts": "ambos anotan", "cor": "córners",
+           "corf": "córners de un equipo", "tar": "tarjetas", "mlf": "Súper PA", "mma": "pelea"}
+
+
+def etiqueta_mercado(k):
+    dep, _, resto = k.partition(":")
+    tipo, _, linea = resto.partition(":")
+    nom = mercados.NOMBRE_STAT.get(tipo) or TIPO_EQ.get(tipo) or tipo
+    return f"{DEPORTE.get(dep, dep)} · {nom}" + (" (más de 0.5)" if linea == "05" else "")
+
+
+def resumen_correccion(cal, todos, juegos, ahora):
+    """Cuánto movió la corrección lo que viene (por deporte) y qué tipos de apuesta castiga o premia."""
+    if not cal.activo:
+        return {"activo": False, "n": cal.n, "min": calibrar.MIN_CALIFICADAS}
+    J = {g["id"]: g for g in juegos}
+    por_dep = {}
+    for p in todos:
+        if p.get("est0") is None or a_mx(J[p["juego"]]["fecha"]) <= ahora:
+            continue
+        d = por_dep.setdefault(p["deporte"], [0, 0.0, 0.0])
+        d[0] += 1
+        d[1] += p["est0"]
+        d[2] += p["est"]
+    puntos = lambda b: round((1 / (1 + math.exp(-(math.log(3) + b))) - 0.75) * 100)  # efecto sobre un 75%
+    tipos = [{"tipo": etiqueta_mercado(k), "pts": puntos(b)} for k, b in cal.efectos("mer:", 0.15)]
+    cats = [{"tipo": historial.NOMBRES_CAT.get(k, k), "pts": puntos(b)} for k, b in cal.efectos("cat:", 0.1)]
+    return {"activo": True, "n": cal.n,
+            "por_dep": [{"dep": d, "n": v[0], "antes": round(v[1] / v[0], 3), "ahora": round(v[2] / v[0], 3)}
+                        for d, v in sorted(por_dep.items(), key=lambda kv: -kv[1][0])],
+            "tipos": [t for t in tipos if t["pts"] < 0][:6] + [t for t in tipos if t["pts"] > 0][-4:],
+            "cats": [c for c in cats if c["pts"]]}
+
+
 # --------------------------------------------------------------------------- Telegram
 
 def texto_telegram(parlays, juegos, ahora, cfg, usar_pa, joyas):
@@ -478,6 +518,20 @@ def main():
         if peleas:
             print(f"   UFC: {len(peleas)} peleas")
 
+    # ---- corrección con el historial (calibrar.py): la historia sola se pasaba ~10 puntos.
+    # Primero se califica lo que ya terminó, para aprender también de lo de ayer.
+    n_cal = historial.calificar(ahora)
+    cal = calibrar.Calibrador(historial.calificadas(), ahora)
+    mercados.CAL = cal if cal.activo else None
+    f_pa = historial.factor_pa()  # el Pago Anticipado también: lo que de verdad salva
+    for p in todos:
+        if p.get("pa"):
+            p["pa"]["extra"] = round(p["pa"]["extra"] * f_pa, 3)
+        mercados.corregir(p)
+    if cal.activo:
+        print(f"   Corrección con el historial: {cal.n} apuestas calificadas ({cal.n_casa} con momio de la casa);"
+              f" Pago Anticipado ×{f_pa}")
+
     # ---- candados
     candados = mercados.mejor_por_familia(todos, mercados.cumple_candado)
     cand_final, por_juego = [], {}
@@ -488,6 +542,7 @@ def main():
             por_juego[k] = por_juego.get(k, 0) + 1
     for p in cand_final:
         p["candado"] = True
+        mercados.fijar_cat(p, "candado")
     # partidos sin candado: lo más seguro de ese partido, marcado como "casi candado"
     con_cand = {p["juego"] for p in cand_final}
     for g in juegos:
@@ -497,10 +552,17 @@ def main():
         if cs:
             p = max(cs, key=mercados.valor_candado)
             p["candado"] = "casi"
+            mercados.fijar_cat(p, "casi_candado")
             cand_final.append(p)
 
     # ---- joyitas
-    joy_j = [p for p in todos if p.get("joya") in ("sin_estrella", "rol", "matchup")]
+    # de jugador: con la probabilidad ya corregida por el historial de su joyita tienen que dar 60% o más;
+    # las que antes salían y ahora no quedan "en sombra" (se califican pero no se muestran)
+    joy_j = [p for p in todos if p.get("joya") in ("sin_estrella", "rol", "matchup") and not mercados.linea_sin_mercado(p)]
+    for p in joy_j:
+        if p["est"] < mercados.JOYA_EST_MIN and (p["joya"] != "matchup" or p["est0"] >= mercados.JOYA_EST_MIN):
+            p["sombra"] = f"joyita:{p['joya']}"
+    joy_j = [p for p in joy_j if not p.get("sombra")]
     joy_j = mercados.uno_por_jugador(mercados.mejor_por_familia(joy_j, lambda p: True), lambda p: p["score"])
     joy_eq = mercados.mejor_por_familia([p for p in todos if mercados.es_joyita_equipo(p, usar_pa)
                                          or p.get("joya") == "arbitro"], lambda p: True)
@@ -510,17 +572,21 @@ def main():
             joy_final.append(p)
             por_juego[p["juego"]] = por_juego.get(p["juego"], 0) + 1
     # partidos sin joyita: la mejor ventaja contra lo que da (o debería dar) la casa, aunque sea chica
+    # (con la probabilidad corregida para "la mejor del partido")
     con_joya = {p["juego"] for p in joy_final}
+    e_partido = lambda p: mercados.con_pa(p, mercados.est_cat(p, "joyita:partido"), usar_pa)
     for g in juegos:
         if g["id"] in con_joya or a_mx(g["fecha"]) <= ahora:
             continue
         cs = [p for p in todos if p["juego"] == g["id"] and p.get("p_mkt") and not p.get("joya")
-              and not p.get("alerta") and p["n"] >= 8 and momio_pata(p) >= -300 and p["est"] >= 0.45
-              and mercados.ventaja(p, usar_pa) <= mercados.MAX_VENTAJA]
+              and not p.get("alerta") and p["n"] >= 8 and momio_pata(p) >= -300 and not mercados.linea_sin_mercado(p)
+              and p["hits"] / p["n"] >= p["p_mkt"]]  # que la historia por lo menos coincida con la casa
+        cs = [(p, e_partido(p)) for p in cs]
+        cs = [(p, e) for p, e in cs if e >= 0.45 and mercados.ventaja(p, usar_pa, e) <= mercados.MAX_VENTAJA]
         if not cs:
             continue
-        p = max(cs, key=lambda p: mercados.ventaja(p, usar_pa))
-        edge = mercados.ventaja(p, usar_pa)
+        p, e = max(cs, key=lambda pe: mercados.ventaja(pe[0], usar_pa, pe[1]))
+        edge = mercados.ventaja(p, usar_pa, e)
         if edge < 0.03:
             continue
         p.update(joya="partido", score=edge * 0.5,
@@ -528,6 +594,8 @@ def main():
                         f"~{p['p_mkt'] * 100:.0f}% y la historia dice {p['hits']}/{p['n']}. Ventaja chica "
                         f"({edge * 100:.0f} puntos): úsala como pata, no como base."))
         joy_final.append(p)
+    for p in joy_final:
+        mercados.fijar_cat(p, f"joyita:{p['joya']}")
 
     # ---- momios reales de jugadores (si hay clave)
     pool = mercados.pool_parlays(todos)
@@ -548,7 +616,6 @@ def main():
         pl["legs_picks"] = [PICKS[i] for i in pl["legs"]]
 
     print("6/6 Historial y página…")
-    n_cal = historial.calificar(ahora)
     cats = {}
     for p in cand_final:
         cats.setdefault(p["id"], set()).add("casi_candado" if p["candado"] == "casi" else "candado")
@@ -557,8 +624,14 @@ def main():
     for pl in parlays_hoy:
         for i in pl["legs"]:
             cats.setdefault(i, set()).add(f"parlay:{pl['nombre']}")
+    # en sombra: joyitas que la corrección apagó; se califican para ver si algún día vuelven a servir
+    for p in mercados.mejor_por_familia([p for p in todos if p.get("sombra")], lambda p: True):
+        cats.setdefault(p["id"], set()).add(f"sombra:{p['sombra']}")
     historial.guardar([(PICKS[i], c) for i, c in cats.items()], J, parlays_hoy, ahora)
     resumen = historial.resumen(usar_pa)
+    mostrados = list({p["id"]: p for p in cand_final + joy_final + pool}.values())
+    resumen["correccion"] = resumen_correccion(cal, mostrados, juegos, ahora)
+    resumen["correccion"]["pa"] = f_pa
     apuestas, estado_ap = historial.apuestas_y_estado()
 
     # picks que van en la página

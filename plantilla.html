@@ -422,6 +422,8 @@ table.t tr.mio td{background:var(--goldb)}
   .row{grid-template-columns:28px 1fr 44px 54px 30px}.row .c.hide{display:none}
 }
 @media (max-width:640px){
+  table.t .ocm{display:none}
+  table.t th,table.t td{padding:7px 6px}
   .top{gap:4px 10px;align-items:center}
   h1{font-size:17px}
   .fecha{order:3;flex-basis:100%;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -721,6 +723,7 @@ function porQue(p){
   const casa = p.mkt_est ? 'lo que debería dar la casa por el ganador y el total' : 'lo que da la casa';
   if (p.p_mkt) x.push(r >= p.p_mkt + .08 ? `la historia (${pct(r)}) le gana a ${casa} (${pct(p.p_mkt)})` : `${p.mkt_est ? 'la casa debería verlo' : 'la casa lo ve'} en ${pct(p.p_mkt)}`);
   if (p.pa && paActivo(p.deporte) && p.pa.extra >= .01) x.push(`con PA de ${CASA_SEL} sube a ${pct(p.pa.est)}`);
+  if (p.est0 != null && Math.abs(p.est0 - p.est) >= .04) x.push(`la historia sola decía ${pct(p.est0)}; corregida a ${pct(p.est)} con lo que ha pegado la app`);
   for (const t of p.tags || []){
     if (t.startsWith('⚠')) ojo.push(t.replace('⚠ ', ''));
     else if (t.startsWith('rival') || t.startsWith('ESPN') || t.startsWith('🌬') || t.startsWith('árbitro')) x.push(t);
@@ -1181,18 +1184,29 @@ function historialHTML(){
     return `<p class="intro"><b>¿Atina la página?</b> Cada día se guardan los candados, las joyitas y los parlays armados, y se califican solos cuando terminan los partidos.</p>
       <div class="vacio">Todavía no hay resultados${H && H.pendientes ? ` (hay ${H.pendientes} apuestas esperando a que terminen sus partidos)` : ''}. Vuelve a correr Parlays mañana y aquí verás qué tanto pegó cada cosa.</div>`;
   }
-  const fila = (nom, g) => `<tr><td>${esc(nom)}</td><td class="r">${g.n}</td><td class="r">${g.g}</td><td class="r"><b class="${g.pct >= g.est - .03 ? 'ok' : 'no'}">${pct(g.pct)}</b></td><td class="r">${pct(g.est)}</td></tr>`;
-  const tabla = (titulo, filas) => `<table class="t"><tr><th>${titulo}</th><th class="r">Calificadas</th><th class="r">Pegaron</th><th class="r">Real</th><th class="r">La página decía</th></tr>${filas}</table>`;
+  const fila = (nom, g) => `<tr><td>${esc(nom)}</td><td class="r">${g.n}</td><td class="r ocm">${g.g}</td><td class="r"><b class="${g.pct >= g.est - .03 ? 'ok' : 'no'}">${pct(g.pct)}</b></td><td class="r">${pct(g.est)}</td><td class="r">${g.neto != null ? `<b class="${g.neto >= 0 ? 'ok' : 'no'}" title="${g.m_n} con momio de la casa">${pesos(g.neto)}</b>` : '—'}</td></tr>`;
+  const tabla = (titulo, filas) => `<table class="t"><tr><th>${titulo}</th><th class="r">Calificadas</th><th class="r ocm">Pegaron</th><th class="r">Real</th><th class="r">La página decía</th><th class="r" title="Solo las que tienen momio de la casa (real o ≈ estimado por ganador y total)">$100 c/u</th></tr>${filas}</table>`;
+  const C = H.correccion;
+  const efectos = xs => xs.map(t => `${esc(t.tipo)} <b class="${t.pts < 0 ? 'no' : 'ok'}">${t.pts > 0 ? '+' : ''}${t.pts}</b>`).join(' · ');
+  const corr = C && C.activo ? `<h2 class="sec">Corrección automática</h2>
+    <p class="intro">La historia sola se pasaba de optimista. Con <b>${C.n}</b> apuestas ya calificadas, la página aprende cuánto se pasa cada deporte, tipo de apuesta y categoría, y ajusta la probabilidad de todo lo que viene. Se vuelve a ajustar en cada actualización.</p>
+    <table class="t"><tr><th>Lo que viene</th><th class="r">Apuestas</th><th class="r">La historia decía</th><th class="r">Corregida</th></tr>${(C.por_dep || []).map(x => `<tr><td>${esc(D.deportes[x.dep] || x.dep)}</td><td class="r">${x.n}</td><td class="r">${pct(x.antes)}</td><td class="r"><b>${pct(x.ahora)}</b></td></tr>`).join('')}</table>
+    ${(C.cats || []).length ? `<p class="intro" style="margin-top:10px">Por categoría (puntos sobre una de 75%): ${efectos(C.cats)}</p>` : ''}
+    ${(C.tipos || []).length ? `<p class="intro" style="margin-top:6px">Tipos de apuesta que más mueve: ${efectos(C.tipos)}</p>` : ''}`
+    : C ? `<p class="intro">La corrección automática arranca con ${C.min} apuestas calificadas (van ${C.n}).</p>` : '';
+  const obs = (H.observacion || []).length ? `<h2 class="sec">Apagadas (en observación)</h2><p class="intro">Joyitas que ya no se muestran porque no pegaban lo que decían. Se siguen calificando: si mejoran, vuelven solas.</p>
+    <table class="t"><tr><th>Tipo</th><th class="r">Calificadas</th><th class="r ocm">Pegaron</th><th class="r">Real</th><th class="r">La historia decía</th></tr>${H.observacion.map(x => `<tr><td>${esc(x.cat)}</td><td class="r">${x.n}</td><td class="r ocm">${x.g}</td><td class="r"><b>${pct(x.pct)}</b></td><td class="r">${pct(x.est0)}</td></tr>`).join('')}</table>` : '';
   const pls = (H.parlays || []).map(p => `<div class="al"><span class="ic ${p.estado}">${{gano: '✓', perdio: '✗', pendiente: '·'}[p.estado]}</span><div><b>${esc(p.nombre)}</b> ${fmtM(amer(p.dec))} <small>· ${esc(p.fecha)} · ${p.legs.filter(e => e === 'gano' || e === 'gano_pa').length}/${p.legs.length} patas pegaron</small></div></div>`).join('');
-  const porPl = (H.por_parlay || []).map(x => `<tr><td>${esc(x.nombre)}</td><td class="r">${x.n}</td><td class="r">${x.g}</td><td class="r"><b class="${x.neto >= 0 ? 'ok' : 'no'}">${pesos(x.neto)}</b></td></tr>`).join('');
+  const porPl = (H.por_parlay || []).map(x => `<tr><td>${esc(x.nombre)}</td><td class="r">${x.n}</td><td class="r ocm">${x.g}</td><td class="r"><b class="${x.neto >= 0 ? 'ok' : 'no'}">${pesos(x.neto)}</b></td></tr>`).join('');
   const rec = (H.recientes || []).map(r => `<div class="al"><span class="ic ${r.estado}">${{gano: '✓', perdio: '✗', anulada: '–'}[r.estado]}</span><div>${esc(r.texto)} <small>· ${esc(r.partido)} · ${fechaCorta(r.fecha)}${r.valor != null ? ' · quedó ' + r.valor : ''} · decía ${pct(r.est)}${r.pa && r.estado === 'perdio' ? ' · con PA sí pagaba' : ''}</small></div></div>`).join('');
   return `<p class="intro"><b>¿Atina la página?</b> Lo que recomendó y cómo terminó. Si "Real" sale parecido a "La página decía", las probabilidades son de fiar. Muestras chicas al principio: dale unas semanas.</p>
     <div class="kpis"><div class="kpi"><small>Calificadas</small><b>${H.total.n}</b></div><div class="kpi"><small>Pegaron</small><b>${pct(H.total.pct)}</b></div><div class="kpi"><small>La página decía</small><b>${pct(H.total.est)}</b></div><div class="kpi"><small>Esperando resultado</small><b>${H.pendientes}</b></div>
     ${H.pa && H.pa.ganadores ? `<div class="kpi"><small>Pago Anticipado salvó</small><b>${H.pa.salvadas}/${H.pa.ganadores}</b></div>` : ''}</div>
     ${tabla('Tipo', H.por_cat.map(x => fila(x.cat, x)).join(''))}
+    ${corr}${obs}
     <h2 class="sec">Por deporte</h2>${tabla('Deporte', H.por_dep.map(x => fila(D.deportes[x.dep] || x.dep, x)).join(''))}
     <h2 class="sec">Por nivel de confianza</h2><p class="intro">Si las de 80–90% pegan 80–90%, la página está bien calibrada.</p>${tabla('La página decía', H.calib.map(x => fila(x.rango, x)).join(''))}
-    ${porPl ? `<h2 class="sec">Parlays armados</h2><table class="t"><tr><th>Parlay</th><th class="r">Jugados</th><th class="r">Pegaron</th><th class="r">Con $100 a cada uno</th></tr>${porPl}</table><div style="margin-top:10px">${pls}</div>` : ''}
+    ${porPl ? `<h2 class="sec">Parlays armados</h2><table class="t"><tr><th>Parlay</th><th class="r">Jugados</th><th class="r ocm">Pegaron</th><th class="r">Con $100 a cada uno</th></tr>${porPl}</table><div style="margin-top:10px">${pls}</div>` : ''}
     <h2 class="sec">Últimas calificadas</h2>${rec}`;
 }
 

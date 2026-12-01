@@ -1,0 +1,206 @@
+# -*- coding: utf-8 -*-
+"""Corrección con el historial: la app aprende de lo que ya pasó.
+
+La probabilidad que sale de la historia (est0) se pasaba ~10 puntos: elegir la línea que pegó 9 de 10
+también elige la suerte, y eso no se repite. Con todo lo ya calificado se ajustan dos regresiones logísticas:
+
+1. Apuestas SIN momio de la casa (props, córners, tarjetas, Súper PA):
+       logit(real) = a + b·logit(est0) + deporte + mercado + fuente + categoría
+2. Apuestas CON momio de la casa (real, o el que debería dar según ganador y total):
+       logit(real) = logit(casa) + h_a + h_w·(logit(est0) − logit(casa)) + deporte + mercado + fuente + categoría
+   Parte de lo que dice la casa (h_a = h_w = 0) y solo se aleja si el historial demuestra que la historia
+   de los equipos le gana. La primera semana pasó lo contrario: las joyitas de valor (la historia le ganaba
+   a la casa por 6+ puntos) pegaron 38%, por debajo hasta de lo que decía la casa.
+
+- mercado: el tipo de apuesta ("nhl:sog", "futbol:tap:05" = más de 0.5 tiros a puerta, "nba:ml"…).
+- fuente: con momio real de la casa, de jugador, o de equipo sin momio real.
+- categoría: candado, casi candado, cada joyita o "pool" (patas de parlay).
+Los efectos de grupo se encogen hacia 0 (ridge): un grupo con pocas apuestas casi no mueve nada.
+Se vuelve a ajustar en cada corrida con todo el historial; lo reciente pesa más.
+Solo stdlib (en esta compu no hay pip)."""
+import math
+from datetime import datetime
+
+MIN_CALIFICADAS = 300   # con menos, no se corrige nada
+RIDGE = 8.0             # cuánto se encoge cada grupo hacia 0 (como ~40 apuestas de "prior")
+RIDGE_CASA = 10.0       # qué tanto cuesta alejarse de la casa (h_w)
+RIDGE_SESGO = 4.0       # sesgo general contra la casa (h_a)
+RIDGE_H = 30.0          # grupos contra la casa: alejarse de ella por deporte o tipo pide mucha evidencia
+VIDA_MEDIA = 30         # días: lo de hace un mes pesa la mitad
+VIG_REAL = 1.045        # lo que trae de más la probabilidad de un momio real de un solo lado
+BINARIAS = {"gol", "td", "tar", "pto", "ptd"}
+PRIORIDAD = ("candado", "casi_candado")
+
+
+def _logit(p):
+    p = min(max(p, 0.02), 0.98)
+    return math.log(p / (1 - p))
+
+
+def _sig(z):
+    if z < -30:
+        return 0.0
+    if z > 30:
+        return 1.0
+    return 1 / (1 + math.exp(-z))
+
+
+def _implicita(m):
+    return 100 / (m + 100) if m > 0 else -m / (-m + 100)
+
+
+def casa(p):
+    """Probabilidad que le da la casa (sin su ganancia), o None si no hay momio de la casa."""
+    if p.get("p_mkt"):
+        return p["p_mkt"]
+    if p.get("momio"):
+        return _implicita(p["momio"]) / VIG_REAL
+    return None
+
+
+def mercado(regla, deporte):
+    """Tipo de apuesta para agrupar: 'nba:pts', 'futbol:tir:05', 'nhl:ml', 'futbol:total_o'…"""
+    k = regla.get("k")
+    if k == "jug":
+        st, x = regla.get("stat"), regla.get("x") or 0
+        return f"{deporte}:{st}" + (":05" if x <= 1 and st not in BINARIAS else "")
+    if k == "eq":
+        m, op, x = regla.get("m"), regla.get("op"), regla.get("x")
+        if m == "margen":
+            tipo = ("ml" if op == ">" and x == 0 else "dc" if op == ">=" and x == 0
+                    else "emp" if op == "==" else "hcp")
+        elif m in ("total", "m1"):
+            tipo = m + ("_o" if op == ">" else "_u")
+        else:
+            tipo = m  # m1mg, pf, btts, cor, corf, tar, mlf (Súper PA)
+        return f"{deporte}:{tipo}"
+    return f"{deporte}:{k}"
+
+
+def fuente(real, clase):
+    return "real" if real else ("jug" if clase == "jugador" else "eq")
+
+
+def categoria(cats):
+    """La categoría principal de un registro del historial (las 'sombra:' cuentan como su joyita)."""
+    cs = [c.replace("sombra:", "", 1) for c in cats or []]
+    for c in PRIORIDAD:
+        if c in cs:
+            return c
+    js = sorted(c for c in cs if c.startswith("joyita:"))
+    return js[0] if js else "pool"
+
+
+def _rasgos(est0, deporte, regla, real, clase, cat, pc):
+    """(rasgos, offset). Con momio de la casa (pc) se parte de la casa; si no, de la historia."""
+    grupos = {"dep:" + deporte: 1.0, "mer:" + mercado(regla, deporte): 1.0, "fue:" + fuente(real, clase): 1.0,
+              "cat:" + cat: 1.0}
+    if pc:
+        x = {"h_a": 1.0, "h_w": _logit(est0) - _logit(pc)}
+        x.update({"h_" + k: v for k, v in grupos.items()})
+        return x, _logit(pc)
+    return {"a": 1.0, "b": _logit(est0), **grupos}, 0.0
+
+
+def _castigo(k):
+    return {"a": 0.0, "b": 0.0, "h_a": RIDGE_SESGO, "h_w": RIDGE_CASA}.get(k, RIDGE_H if k.startswith("h_") else RIDGE)
+
+
+def _resolver(H, g):
+    """H·x = g por eliminación gaussiana con pivoteo (H simétrica, chica)."""
+    n = len(g)
+    M = [H[i][:] + [g[i]] for i in range(n)]
+    for c in range(n):
+        piv = max(range(c, n), key=lambda r: abs(M[r][c]))
+        M[c], M[piv] = M[piv], M[c]
+        d = M[c][c]
+        if abs(d) < 1e-12:
+            continue
+        for r in range(c + 1, n):
+            f = M[r][c] / d
+            if f:
+                fila, base = M[r], M[c]
+                for k in range(c, n + 1):
+                    fila[k] -= f * base[k]
+    x = [0.0] * n
+    for i in range(n - 1, -1, -1):
+        s = M[i][n] - sum(M[i][k] * x[k] for k in range(i + 1, n))
+        x[i] = s / M[i][i] if abs(M[i][i]) > 1e-12 else 0.0
+    return x
+
+
+def _ajustar(filas, iters=30):
+    """Regresión logística con ridge (Newton). filas: [(rasgos, offset, y, peso)] -> {rasgo: coeficiente}.
+    Arranca sin corregir nada: b = 1 (la historia tal cual) y h_w = 0 (la casa tal cual)."""
+    nombres = sorted({k for x, _, _, _ in filas for k in x} | {"a", "b", "h_a", "h_w"})
+    idx = {k: i for i, k in enumerate(nombres)}
+    d = len(nombres)
+    pen = [_castigo(k) for k in nombres]
+    beta = [0.0] * d
+    beta[idx["b"]] = 1.0
+    filas_i = [([(idx[k], v) for k, v in x.items()], o, y, w) for x, o, y, w in filas]
+    for _ in range(iters):
+        g = [-pen[i] * beta[i] for i in range(d)]
+        H = [[0.0] * d for _ in range(d)]
+        for i in range(d):
+            H[i][i] = pen[i] + 1e-6
+        for xs, o, y, w in filas_i:
+            p = _sig(o + sum(beta[i] * v for i, v in xs))
+            r, s = w * (y - p), w * p * (1 - p)
+            for i, v in xs:
+                g[i] += r * v
+                Hi = H[i]
+                for j, u in xs:
+                    Hi[j] += s * v * u
+        paso = _resolver(H, g)
+        beta = [b + s for b, s in zip(beta, paso)]
+        if max(abs(s) for s in paso) < 1e-5:
+            break
+    return {k: beta[i] for k, i in idx.items()}
+
+
+def _fecha(iso):
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+
+
+class Calibrador:
+    def __init__(self, registros, ahora):
+        filas = []
+        self.n_casa = 0
+        for r in registros:
+            if r.get("estado") not in ("gano", "perdio"):
+                continue
+            est0 = r.get("est0", r.get("est"))
+            f = _fecha(r.get("fecha"))
+            if est0 is None or not r.get("regla") or not f:
+                continue
+            w = 0.5 ** (max(0.0, (ahora - f).total_seconds() / 86400) / VIDA_MEDIA)
+            pc = casa(r)
+            self.n_casa += bool(pc)
+            x, o = _rasgos(est0, r["deporte"], r["regla"], r.get("real"), r.get("clase"), categoria(r.get("cats")), pc)
+            filas.append((x, o, 1.0 if r["estado"] == "gano" else 0.0, w))
+        self.n = len(filas)
+        self.activo = self.n >= MIN_CALIFICADAS
+        self.beta = _ajustar(filas) if self.activo else {}
+
+    def prob(self, p, cat="pool"):
+        """Probabilidad corregida de un pick (usa p['est0'], lo que dice la historia sola)."""
+        est0 = p.get("est0", p["est"])
+        if not self.activo:
+            return est0
+        x, o = _rasgos(est0, p["deporte"], p["regla"], p.get("real"), p["clase"], cat, casa(p))
+        z = o + sum(self.beta.get(k, 0.0) * v for k, v in x.items())
+        return round(min(0.97, max(0.03, _sig(z))), 3)
+
+    def efectos(self, prefijo, minimo=0.15):
+        """Los grupos que más mueven (en logit), para mostrarlos: el de la regresión sin casa si existe,
+        si no el de la regresión con casa."""
+        tot = {}
+        for pre in ("h_" + prefijo, prefijo):
+            for k, v in self.beta.items():
+                if k.startswith(pre):
+                    tot[k[len(pre):]] = v
+        return sorted(((k, round(v, 2)) for k, v in tot.items() if abs(v) >= minimo), key=lambda kv: kv[1])
