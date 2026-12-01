@@ -673,6 +673,22 @@ table.t tr:hover td{background:rgba(255,255,255,.025)}
 table.t tr.mio td{background:linear-gradient(90deg,rgba(255,201,77,.16),rgba(255,201,77,.05))}
 .tscroll{border-radius:16px}
 
+/* tablas: filas alternadas (oscura / clara), columnas alineadas y aire entre tablas */
+table.t tr:nth-child(even) td{background:rgba(255,255,255,.065)}
+table.t tr:hover td{background:rgba(255,201,77,.07)}
+table.t tr.mio td{background:linear-gradient(90deg,rgba(255,201,77,.2),rgba(255,201,77,.07))}
+.tscroll + .tscroll,.eq-tabla .tscroll + .tscroll{margin-top:18px}
+table.t.tpos{table-layout:fixed;min-width:440px}
+table.t.tpos col.c-n{width:66px}
+table.t.tpos th:not(:first-child),table.t.tpos td:not(:first-child){padding-left:4px;padding-right:4px}
+table.t.tpos th{letter-spacing:.05em}
+table.t.tpos th,table.t.tpos td{text-align:center}
+table.t.tpos th:first-child,table.t.tpos td:first-child{text-align:left}
+table.t.tpos td:first-child{overflow:hidden}
+table.t.tpos td:first-child .eql,table.t.tpos td:first-child .pt{display:flex;max-width:100%;min-width:0}
+table.t.tpos .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+table.t.mini td,table.t.mini th{padding:9px 12px}
+
 /* panel de Mi parlay (escritorio) y barra del cel */
 @media (min-width:981px){
   .slip{border-radius:20px;border-color:var(--bd2);background:linear-gradient(180deg,rgba(255,201,77,.07),transparent 140px),var(--s1);box-shadow:var(--sh2)}
@@ -1465,9 +1481,9 @@ function tablaHTML(slug, resaltar = [], soloGrupoDe = null){
   if (!t) return '';
   let grupos = t.grupos;
   if (soloGrupoDe) { const g = grupos.filter(g => g.filas.some(f => resaltar.includes(f[0]))); if (g.length) grupos = g; }
-  return grupos.map(g => `<div class="tscroll"><table class="t mini"><tr><th>${esc(t.grupos.length === 1 ? t.nombre : (g.nombre || t.nombre))}</th>${g.cols.map(c => `<th class="r">${esc(c)}</th>`).join('')}</tr>
+  return grupos.map(g => `<div class="tscroll"><table class="t mini tpos"><colgroup><col>${g.cols.map(() => '<col class="c-n">').join('')}</colgroup><tr><th>${esc(t.grupos.length === 1 ? t.nombre : (g.nombre || t.nombre))}</th>${g.cols.map(c => `<th class="r">${esc(c)}</th>`).join('')}</tr>
     ${g.filas.map(f => { const k = `${t.tipo}:${f[0]}`; const yo = resaltar.includes(f[0]); const st2 = sigo('eq', k);
-      return `<tr class="${yo ? 'mio' : ''}"><td>${EQ[k] ? `<button class="eql" data-eq="${k}">${logo(f[2], 15)}${esc(f[1])}</button>` : `<span class="pt">${logo(f[2], 15)}${esc(f[1])}</span>`}${st2 ? ' <span class="st">★</span>' : ''}</td>${f.slice(3).map(v => `<td class="r">${esc(v ?? '')}</td>`).join('')}</tr>`; }).join('')}</table></div>`).join('');
+      return `<tr class="${yo ? 'mio' : ''}"><td>${EQ[k] ? `<button class="eql" data-eq="${k}">${logo(f[2], 15)}<span class="nm">${esc(f[1])}</span></button>` : `<span class="pt">${logo(f[2], 15)}<span class="nm">${esc(f[1])}</span></span>`}${st2 ? ' <span class="st">★</span>' : ''}</td>${f.slice(3).map(v => `<td class="r">${esc(v ?? '')}</td>`).join('')}</tr>`; }).join('')}</table></div>`).join('');
 }
 
 // enfrentamientos directos de un partido: lo que trae ESPN (otras temporadas en fútbol) + lo de esta temporada
