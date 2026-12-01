@@ -61,6 +61,13 @@ def previo(j):
     of = [o.get("displayName") for o in gi.get("officials") or [] if o.get("displayName")]
     if of:
         out["arbitro"] = of[0]
+    try:  # tabla de posiciones (fútbol: la liga completa; NBA/NFL/NHL: la división). parlays.py la pasa a D.tablas
+        from perfiles import tabla_de_resumen
+        tb = tabla_de_resumen(s)
+        if tb:
+            out["tabla"] = tb
+    except Exception:
+        pass
     return out
 
 

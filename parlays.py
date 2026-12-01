@@ -27,6 +27,7 @@ import mercados
 import modelo
 import props_odds
 from mercados import PICKS
+import perfiles
 import ufc
 from nucleo import (AQUI, B, BASE, BLOQUEO, CACHE, CASAS_PA, COPAS, DATOS, DEPORTE, DIAS_ES, INDIVIDUALES, LIGAS,
                     LIGAS_DOMESTICAS,
@@ -424,6 +425,13 @@ def main():
     print("4/6 Contexto (descanso, enfrentamientos, porteros, clima, árbitros)…")
     with ThreadPoolExecutor(HILOS) as ex:
         previos = dict(zip([g["id"] for g in juegos], ex.map(contexto.previo, juegos)))
+    tablas = {}  # tablas de posiciones por liga (salen del resumen previo; no se repiten en cada partido)
+    for g in juegos:
+        tb = (previos.get(g["id"]) or {}).pop("tabla", None)
+        if tb:
+            dest = tablas.setdefault(g["liga"], {"nombre": g["liga_nombre"], "tipo": g["tipo"], "grupos": {}})
+            for gr in tb["grupos"]:
+                dest["grupos"][gr["nombre"]] = gr
     recs_equipo = {}
     for g in juegos:
         for lado in ("L", "V"):
@@ -634,6 +642,10 @@ def main():
     resumen["correccion"]["pa"] = f_pa
     apuestas, estado_ap = historial.apuestas_y_estado()
 
+    # perfiles de equipos y jugadores (pestaña Equipos)
+    equipos, jugadores, rivales = perfiles.armar([g for g in juegos if g["tipo"] != "ufc"], calendarios, recs_equipo,
+                                        lesiones, historial.calificadas())
+
     # picks que van en la página
     usados = {p["id"] for p in cand_final + joy_final + pool}
     for c in combos:
@@ -674,6 +686,11 @@ def main():
                    "casas_pa": CASAS_PA, "odds_api": bool(cfg.get("odds_api_key")),
                    "telegram": bool(cfg.get("telegram_token"))},
         "historial": resumen,
+        "equipos": equipos,
+        "jugadores": jugadores,
+        "rivales": rivales,
+        "tablas": {k: {**v, "grupos": list(v["grupos"].values())} for k, v in tablas.items()},
+        "props": {b: [[s, e, l] for s, e, l in v] for b, v in mercados.PROPS.items()},
         "apuestas": apuestas,
         "estado_ap": estado_ap,
     }
@@ -700,6 +717,7 @@ def main():
     if args.publico:
         import publicar
         print(f"   Versión para los compas (cifrada): {publicar.publicar(datos, plantilla)}")
+    print(f"   Perfiles: {len(equipos)} equipos · {len(jugadores)} jugadores · {len(tablas)} tablas")
     print(f"\nListo: {len(juegos)} partidos · {len(cand_final)} candados · {len(joy_final)} joyitas · "
           f"{len(combos)} combinadas · {n_cal} apuestas calificadas")
 

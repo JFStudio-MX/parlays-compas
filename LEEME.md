@@ -52,6 +52,13 @@ Datos gratis de ESPN: momios de DraftKings, resultados, jugadas, lesiones, pron�
   - Momios y cómo se movió la línea, forma de los últimos 5 y lesionados que sí estaban jugando.
   - Contexto: pronóstico de ESPN, enfrentamientos directos, descanso ("2 noches seguidas", "semana corta"), portero probable (NHL), clima (NFL al aire libre), tarjetas que recibe cada equipo y sus rivales (fútbol, con las esperadas en el partido) y árbitro con su promedio.
   - Combinadas del partido y todas las apuestas con 70% o más.
+- **Equipos** (perfiles, desde el 30 nov):
+  - **Mi perfil**: tu nombre y lo que sigues (★ Seguir en cualquier equipo o jugador). Se guarda en el cel de cada quien, así cada compa sigue a sus equipos. Arriba en Partidos sale la tira "Tus equipos" y sus fichas llevan ★.
+  - **Perfil de equipo**: lugar en la tabla y récord, próximos partidos, enfrentamientos directos (en fútbol, también de temporadas pasadas), casa/visita, qué tanto se cumple cada línea (temporada y últimos 10), últimos 10 con 1er tiempo, córners, tarjetas, tiros a puerta y ventaja máxima, tabla de su liga, jugadores, lesionados, resultados de toda la temporada y cómo le ha ido a la app con ese equipo.
+  - **Perfil de jugador**: promedios (últimos 10 y 5), sus apuestas en lo que viene, qué tanto pasa cada línea, partido por partido y cómo le ha ido a la app con él.
+  - **Tablas** de cada liga (fútbol completa; NBA/NFL/NHL por división; NCAA por conferencia).
+  - En el detalle de cada partido: los dos perfiles, entre ellos y la tabla con los dos resaltados. Los nombres de equipos y jugadores llevan a su perfil.
+  - Sale de lo que ya se baja de ESPN (calendario, últimos 10 y resumen previo): no hace la corrida más lenta.
 - **Mis apuestas**:
   - Lo que registras con **"Lo metí"** se califica solo cada vez que corres Parlays, incluido el Pago Anticipado.
   - Ganancia neta, cuántas pegaron, lo que tienes en juego y el tope del mes.
@@ -138,6 +145,7 @@ Mándale el parlay como lo metiste (casa, monto, momio total y cada pata). Lo ag
 | `contexto.py` | Descanso, enfrentamientos, clima, porteros, árbitros y lo que permite cada rival. |
 | `arbitros.py` | Quién pita y su promedio de tarjetas (football-data.co.uk: Premier, Championship, Escocia; sale 2–4 días antes de cada jornada). |
 | `historial.py` | Calificación automática y tus apuestas. |
+| `perfiles.py` | Perfiles de equipos y jugadores, resultados de la temporada y tablas (pestaña Equipos). |
 | `calibrar.py` | Corrección con el historial: aprende cuánto se pasa cada deporte, tipo de apuesta y categoría. |
 | `props_odds.py` | Momios reales de jugadores (The Odds API). |
 | `avisos.py` | Telegram. |

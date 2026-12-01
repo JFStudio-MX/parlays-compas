@@ -23,7 +23,7 @@ def nombre_partido(j):
 
 def info_juego(j):
     return {"juego": j["id"], "liga": j["liga"], "sport": j["sport"], "tipo": j["tipo"], "base": j["base"],
-            "fecha": j["fecha"], "partido": nombre_partido(j)}
+            "fecha": j["fecha"], "partido": nombre_partido(j), "eqs": [j["L"]["id"], j["V"]["id"]]}
 
 
 # --------------------------------------------------------------------------- guardar
