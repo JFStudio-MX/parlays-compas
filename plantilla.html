@@ -696,6 +696,55 @@ table.t.mini td,table.t.mini th{padding:9px 12px}
 .nav{background:rgba(10,12,18,.84);backdrop-filter:blur(20px) saturate(150%);-webkit-backdrop-filter:blur(20px) saturate(150%);border-top-color:var(--bd)}
 .mas{box-shadow:var(--sh2)}
 .fab{background:var(--gold-g)}
+
+/* ===== en vivo: marcador y momios del momento ===== */
+.pv{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--no);animation:pv 1.8s ease-out infinite}
+@keyframes pv{0%{box-shadow:0 0 0 0 rgba(255,92,108,.55)}70%,100%{box-shadow:0 0 0 7px rgba(255,92,108,0)}}
+.vpill{display:inline-flex;align-items:center;gap:6px;flex:none;font-weight:700;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--no);background:var(--nob);border-radius:999px;padding:4px 10px}
+.vcab{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:12px;font-size:12.5px;color:var(--mu)}
+.vcab b{color:var(--tx);font-variant-numeric:tabular-nums}
+.vcab .btn{flex:none;margin-left:auto}
+.vcard{gap:11px}
+.vcard .vrel{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:12.5px;color:var(--tx);white-space:nowrap}
+.vmar{display:grid;gap:7px}
+.veq{display:flex;align-items:center;gap:9px;font-size:16px;min-width:0}
+.veq b{font-weight:600;color:var(--mu);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.veq .vsc{margin-left:auto;padding-left:10px;font:700 26px/1 "Barlow Condensed",Geist,sans-serif;font-variant-numeric:tabular-nums;color:var(--mu)}
+.veq.gana b,.veq.gana .vsc{color:var(--tx)}
+.vmks{display:grid;gap:7px}
+.vmk{display:grid;grid-template-columns:66px 1fr;align-items:center;gap:8px}
+.vmk .vl{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--mu)}
+.vbs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
+.vb{display:grid;justify-items:center;gap:1px;min-width:0;border:1px solid var(--bd2);background:linear-gradient(180deg,var(--s3),var(--s2));border-radius:11px;padding:6px 4px 5px;cursor:pointer;color:var(--tx)}
+.vb span{font-size:11px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.vb b{font-size:15px;line-height:1.15;font-variant-numeric:tabular-nums}
+.vb small{font-size:10.5px;color:var(--mu2);font-variant-numeric:tabular-nums}
+.vb:hover{border-color:rgba(255,201,77,.5)}
+.vb.in{background:linear-gradient(135deg,#4ff09a,#1fbf63);border-color:transparent;color:#06210f;box-shadow:0 4px 14px rgba(47,210,122,.3)}
+.vb.in span,.vb.in small{color:#0b3a1d}
+.vb.off{cursor:default;opacity:.45}
+.vb.off:hover{border-color:var(--bd2)}
+.vb.off b{font-size:12px;font-weight:600;color:var(--mu)}
+.vantes{font-size:11.5px;color:var(--mu2)}
+.vsin{font-size:12.5px;color:var(--mu);background:var(--s2);border-radius:10px;padding:8px 10px}
+.vtira{display:flex;align-items:center;gap:10px;width:100%;border:1px solid rgba(255,92,108,.28);background:linear-gradient(90deg,rgba(255,92,108,.11),rgba(255,92,108,.02));border-radius:14px;padding:9px 12px;margin-bottom:14px;cursor:pointer;color:var(--tx);text-align:left;overflow:hidden}
+.vtira:hover{border-color:rgba(255,92,108,.5)}
+.vtira .vts{display:flex;gap:16px;flex:1;min-width:0;overflow:hidden;white-space:nowrap;font-size:13px;color:#cfd4df;font-variant-numeric:tabular-nums;-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
+.vtira .vts small{color:var(--mu);margin-left:5px}
+.vtira .vmas{flex:none;font-weight:700;font-size:12.5px;color:var(--no);white-space:nowrap}
+.tab.hay .ic,.tab.hay.on .ic,.nav button.hay .ic,.mas button.hay .ic{color:var(--no);opacity:1}
+.tab.hay .n{background:var(--nob);color:var(--no)}
+.nav .bd.rojo{background:var(--no);color:#fff}
+.tag.envivo{color:var(--no);background:var(--nob);font-weight:700;white-space:nowrap}
+@media (max-width:980px){
+  .nav{grid-template-columns:repeat(var(--nn,5),minmax(0,1fr))}
+  .nav.seis button{font-size:10.5px}
+  .nav.seis button .ic{width:22px;height:22px}
+}
+@media (max-width:640px){
+  .vmk{grid-template-columns:58px 1fr}
+  .vcab .btn{margin-left:0}
+}
 </style>
 </head>
 <body>
@@ -758,6 +807,7 @@ const ICONOS = {
   ufc: '<path d="M7 11V7.5a4 4 0 0 1 8 0V8h1.5A2.5 2.5 0 0 1 19 10.5V14a6 6 0 0 1-6 6h-1a5 5 0 0 1-5-5z"/><path d="M7 13.5h8.5M11 8.5v5"/>',
   equipos: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8 7.5 9.5 4.3-1.5 7.5-4.9 7.5-9.5V6z"/><path d="M9 12.5 11 14.5 15 10"/>',
   estrella: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
+  vivo: '<circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M8.1 8.1a5.5 5.5 0 0 0 0 7.8M15.9 8.1a5.5 5.5 0 0 1 0 7.8M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4"/>',
   futbol: '<circle cx="12" cy="12" r="8.5"/><path d="m12 7.6 3.7 2.7-1.4 4.4H9.7l-1.4-4.4zM12 7.6V3.5M15.7 10.3l3.9-1.3M14.3 14.7l2.4 3.5M9.7 14.7l-2.4 3.5M8.3 10.3 4.4 9"/>',
 };
 const ic = (k, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONOS[k] || ''}</svg>`;
@@ -772,19 +822,21 @@ const DIAS_JS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const MESES_JS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const dos = n => String(n).padStart(2, '0');
 let AHORA = new Date();
+function fecharJuego(j, hoy){
+  const t = new Date(j.fecha), d0 = new Date(t);
+  d0.setHours(0, 0, 0, 0);
+  const diff = Math.round((d0 - hoy) / 864e5);
+  j.t = t;
+  j.dia = diff === 0 ? 'Hoy' : diff === 1 ? 'Mañana' : diff === -1 ? 'Ayer' : `${DIAS_JS[t.getDay()]} ${t.getDate()}`;
+  j.dl = `${DIAS_JS[t.getDay()]} ${t.getDate()} ${MESES_JS[t.getMonth()]}`;
+  j.hora = `${dos(t.getHours())}:${dos(t.getMinutes())}`;
+  j.vivo = t > AHORA;  // false = ya empezó o ya pasó (ojo: "vivo" aquí es "todavía se puede apostar antes del partido")
+}
 function fechar(){
   AHORA = new Date();
   const hoy = new Date(AHORA); hoy.setHours(0, 0, 0, 0);
-  D.juegos.forEach(j => {
-    const t = new Date(j.fecha), d0 = new Date(t);
-    d0.setHours(0, 0, 0, 0);
-    const diff = Math.round((d0 - hoy) / 864e5);
-    j.t = t;
-    j.dia = diff === 0 ? 'Hoy' : diff === 1 ? 'Mañana' : `${DIAS_JS[t.getDay()]} ${t.getDate()}`;
-    j.dl = `${DIAS_JS[t.getDay()]} ${t.getDate()} ${MESES_JS[t.getMonth()]}`;
-    j.hora = `${dos(t.getHours())}:${dos(t.getMinutes())}`;
-    j.vivo = t > AHORA;  // false = ya empezó o ya pasó
-  });
+  D.juegos.forEach(j => fecharJuego(j, hoy));
+  Object.values(J).forEach(j => { if (j.soloDirecto) fecharJuego(j, hoy); });  // los que entraron ya empezados (En vivo)
 }
 fechar();
 const vivos = () => D.juegos.filter(j => j.vivo);
@@ -958,6 +1010,290 @@ function porQue(p){
   return x.join(' · ') + (ojo.length ? ` <span class="w">· Ojo: ${esc(ojo.join(', '))}</span>` : '');
 }
 
+// ---------- EN VIVO: partidos que ya empezaron, con marcador y momios del momento
+// Salen de ESPN: el scoreboard (marcador y reloj) y "DraftKings - Live Odds" (su proveedor 200: ganador, hándicap y total).
+// Cada corrida deja la foto del momento en D.directo; con la página abierta se le vuelve a pedir a ESPN cada minuto.
+// Los lectores (juegoVivoDe, momiosCore, momiosSB) son los mismos de envivo.py: si cambias uno, cambia el otro.
+const ESPN_B = 'https://site.api.espn.com/apis/site/v2/sports', ESPN_C = 'https://sports.core.api.espn.com/v2/sports';
+const LIGAS_V = (D.directo || {}).ligas || {};  // liga -> [deporte ESPN, nombre, tipo, base]
+const VIVO_CADA = 45e3, VIVO_FONDO = 5 * 60e3;  // con En vivo abierto (marcador y momios) / en otra pestaña (solo marcador)
+// t: último marcador · tm: últimos momios de todos (viendo En vivo) · ts: últimos momios de lo que llevas en Mi parlay
+const DIR = {ids: [], t: new Date((D.directo || {}).generado || D.generado), tm: new Date((D.directo || {}).generado || D.generado), ts: 0, cargando: false, err: ''};
+const enVivo = () => DIR.ids.map(id => J[id]).filter(j => j && j.dir);
+const amerTxt = s => {  // "-115", "+240", "EVEN"; "OFF" (mercado cerrado) -> null
+  if (s == null) return null;
+  s = String(s).trim().toUpperCase();
+  if (s === 'EVEN' || s === 'EV' || s === 'PK') return 100;
+  const v = Math.round(parseFloat(s.replace('+', '')));
+  return isFinite(v) && Math.abs(v) >= 100 ? v : null;
+};
+const lineaTxt = s => { const v = parseFloat(String(s ?? '').replace(/^[ou]/, '').replace('+', '')); return isFinite(v) ? v : null; };
+const ruta = (d, ...ks) => ks.reduce((a, k) => (a && typeof a === 'object' ? a[k] : undefined), d);
+function limpiarMomios(m){  // null si no hay ningún momio abierto
+  if (m.sp_L == null) m.sp_L_m = m.sp_V_m = null;
+  if (m.total == null) m.over_m = m.under_m = null;
+  return ['ml_L', 'ml_V', 'ml_E', 'sp_L_m', 'sp_V_m', 'over_m', 'under_m'].some(k => m[k] != null) ? m : null;
+}
+function momiosCore(o){  // "DraftKings - Live Odds" de la API central de ESPN
+  if (!o) return null;
+  const h = o.homeTeamOdds || {}, a = o.awayTeamOdds || {}, cur = o.current || {}, ab = o.open || {};
+  return limpiarMomios({
+    ml_L: amerTxt(ruta(h, 'current', 'moneyLine', 'american')), ml_V: amerTxt(ruta(a, 'current', 'moneyLine', 'american')),
+    ml_E: amerTxt(ruta(cur, 'draw', 'american')),
+    sp_L: lineaTxt(ruta(h, 'current', 'pointSpread', 'american')),
+    sp_L_m: amerTxt(ruta(h, 'current', 'spread', 'american')), sp_V_m: amerTxt(ruta(a, 'current', 'spread', 'american')),
+    total: lineaTxt(ruta(cur, 'total', 'american')),
+    over_m: amerTxt(ruta(cur, 'over', 'american')), under_m: amerTxt(ruta(cur, 'under', 'american')),
+    // con lo que abrió el mercado en vivo: prácticamente el cierre de antes del partido
+    antes: {ml_L: amerTxt(ruta(h, 'open', 'moneyLine', 'american')), ml_V: amerTxt(ruta(a, 'open', 'moneyLine', 'american')),
+      ml_E: amerTxt(ruta(ab, 'draw', 'american')), sp_L: lineaTxt(ruta(h, 'open', 'pointSpread', 'american')), total: lineaTxt(ruta(ab, 'total', 'american'))}});
+}
+function momiosSB(comp){  // respaldo (fútbol): el scoreboard trae "current" (en vivo) y "close" (antes del partido)
+  const o = (comp.odds || []).find(x => x && typeof x === 'object');
+  if (!o) return null;
+  const ml = o.moneyline || {}, ps = o.pointSpread || {}, tot = o.total || {};
+  const c = (d, lado, campo, cual = 'current') => ruta(d, lado, cual, campo);
+  return limpiarMomios({
+    ml_L: amerTxt(c(ml, 'home', 'odds')), ml_V: amerTxt(c(ml, 'away', 'odds')), ml_E: amerTxt(c(ml, 'draw', 'odds')),
+    sp_L: lineaTxt(c(ps, 'home', 'line')), sp_L_m: amerTxt(c(ps, 'home', 'odds')), sp_V_m: amerTxt(c(ps, 'away', 'odds')),
+    total: lineaTxt(c(tot, 'over', 'line')), over_m: amerTxt(c(tot, 'over', 'odds')), under_m: amerTxt(c(tot, 'under', 'odds')),
+    antes: {ml_L: amerTxt(c(ml, 'home', 'odds', 'close')), ml_V: amerTxt(c(ml, 'away', 'odds', 'close')), ml_E: amerTxt(c(ml, 'draw', 'odds', 'close')),
+      sp_L: lineaTxt(c(ps, 'home', 'line', 'close')), total: lineaTxt(c(tot, 'over', 'line', 'close'))}});
+}
+function juegoVivoDe(e, lg){  // un evento del scoreboard -> partido en vivo (null si no está en juego)
+  const c = (e.competitions || [])[0];
+  const tp = ((c || {}).status || {}).type || {};
+  if (!c || tp.state !== 'in') return null;
+  const cs = {};
+  (c.competitors || []).forEach(x => { cs[x.homeAway] = x; });
+  if (!cs.home || !cs.away) return null;
+  const [sport, nombre, tipo, base] = LIGAS_V[lg];
+  const rank = x => (x.curatedRank || {}).current || 99;
+  if (tipo.startsWith('ncaa') && Math.min(rank(cs.home), rank(cs.away)) > 25) return null;  // NCAA: solo con equipos del top 25
+  const eq = x => { const t = x.team || {}; return {id: String(t.id), abbr: t.abbreviation || (t.displayName || '').slice(0, 3).toUpperCase(),
+    corto: t.shortDisplayName || t.name || t.displayName, nombre: t.displayName, logo: t.logo || ((t.logos || [{}])[0] || {}).href,
+    color: t.color, color2: t.alternateColor, rank: rank(x) <= 25 ? rank(x) : null}; };
+  return {id: String(e.id), liga: lg, liga_nombre: nombre, tipo, base, sport, fecha: e.date, L: eq(cs.home), V: eq(cs.away),
+    mar: {L: parseInt(cs.home.score, 10) || 0, V: parseInt(cs.away.score, 10) || 0, reloj: c.status.displayClock, periodo: c.status.period,
+      det: tp.shortDetail || '', nombre: tp.name || ''},
+    mom: momiosSB(c)};
+}
+// probabilidades sin la comisión de la casa; si un lado está cerrado, al que queda se le quita ~6%
+function sinVig(ms){
+  const ps = ms.map(m => m == null ? null : impl(m));
+  if (ps.every(p => p != null)){ const s = ps.reduce((a, b) => a + b, 0); return ps.map(p => p / s); }
+  return ps.map(p => p == null ? null : Math.min(.99, p / 1.06));
+}
+// las apuestas en vivo de un partido, con la misma forma que las demás (para que entren a Mi parlay y se califiquen igual)
+function picksVivo(j){
+  const m = j.dir.mom;
+  if (!m) return [];
+  const out = [], L = j.L, V = j.V, uni = j.base === 'futbol' || j.base === 'nhl' ? 'goles' : 'puntos';
+  const add = (fam, lado, texto, sub, momio, est, regla) => {
+    if (momio == null || est == null) return;
+    out.push({id: `v|${j.id}|${fam}`, directo: true, juego: j.id, deporte: j.tipo, liga: j.liga_nombre, clase: 'equipo', fam, lado,
+      texto, apuesta: texto, sub: `En vivo · ${sub}`, quien: lado ? j[lado].nombre : 'Partido', momio, real: true,
+      est: Math.round(est * 1000) / 1000, p_mkt: Math.round(est * 1000) / 1000, justo: momio, regla, tags: [], n: 0, hits: 0});
+  };
+  const R = (med, tid, op, x) => ({k: 'eq', m: med, tid, op, x});
+  if (j.base === 'futbol'){
+    const [pL, pE, pV] = sinVig([m.ml_L, m.ml_E, m.ml_V]);
+    add('ml_L', 'L', `Gana ${L.corto}`, 'resultado final', m.ml_L, pL, R('margen', L.id, '>', 0));
+    add('emp', null, 'Empate', 'resultado final', m.ml_E, pE, R('margen', L.id, '==', 0));
+    add('ml_V', 'V', `Gana ${V.corto}`, 'resultado final', m.ml_V, pV, R('margen', V.id, '>', 0));
+  } else {
+    const [pL, pV] = sinVig([m.ml_L, m.ml_V]);
+    add('ml_L', 'L', `Gana ${L.corto}`, 'ganador', m.ml_L, pL, R('margen', L.id, '>', 0));
+    add('ml_V', 'V', `Gana ${V.corto}`, 'ganador', m.ml_V, pV, R('margen', V.id, '>', 0));
+  }
+  if (m.sp_L != null){
+    const [pL, pV] = sinVig([m.sp_L_m, m.sp_V_m]);
+    add('hcp_L', 'L', `${L.corto} ${fmtM2(m.sp_L)}`, 'hándicap', m.sp_L_m, pL, R('margen', L.id, '>', -m.sp_L));
+    add('hcp_V', 'V', `${V.corto} ${fmtM2(-m.sp_L)}`, 'hándicap', m.sp_V_m, pV, R('margen', V.id, '>', m.sp_L));
+  }
+  if (m.total != null){
+    const [po, pu] = sinVig([m.over_m, m.under_m]);
+    add('tot_o', null, `Más de ${m.total} ${uni}`, 'total del partido', m.over_m, po, R('total', L.id, '>', m.total));
+    add('tot_u', null, `Menos de ${m.total} ${uni}`, 'total del partido', m.under_m, pu, R('total', L.id, '<', m.total));
+  }
+  return out;
+}
+// pone la lista de partidos en vivo: los mete a J y P, y las patas en vivo de Mi parlay siguen al momio del momento
+function ponerVivo(lista){
+  Object.keys(P).forEach(k => { if (P[k].directo) delete P[k]; });
+  Object.values(J).forEach(j => { delete j.dir; });
+  const hoy = new Date(AHORA); hoy.setHours(0, 0, 0, 0);
+  DIR.ids = [];
+  for (const g of lista){
+    let j = J[g.id];
+    if (!j){  // entró ya empezado: no trae análisis previo
+      const {mar, mom, viejo, ...base} = g;
+      j = J[g.id] = {...base, soloDirecto: true, picks: [], lesiones: {L: [], V: []}, previo: {}, momios: null};
+      fecharJuego(j, hoy);
+    }
+    j.dir = {mar: g.mar, mom: g.mom || null};
+    DIR.ids.push(g.id);
+    for (const p of picksVivo(j)) P[p.id] = p;
+  }
+  let cambio = false;
+  slip.forEach(l => {
+    if (!l.directo) return;
+    const p = P[l.id];
+    if (!p){ if (!l.cerrada){ l.cerrada = true; cambio = true; } return; }
+    const nuevo = l.fijo ? {cerrada: false} : {cerrada: false, momio: p.momio, est: p.est, texto: textoPata(p), regla: p.regla};
+    if (Object.keys(nuevo).some(k => JSON.stringify(l[k]) !== JSON.stringify(nuevo[k]))){ Object.assign(l, nuevo); cambio = true; }
+  });
+  if (cambio) guardar();
+}
+const ORD_V = ['', '1er', '2º', '3er', '4º'];
+function relojVivo(j, corto){
+  const m = j.dir.mar, n = m.nombre || '', per = m.periodo || 0;
+  if (/HALFTIME/.test(n)) return corto ? 'MT' : 'Medio tiempo';
+  if (/DELAY|SUSPEND|POSTPON/.test(n)) return 'Detenido';
+  if (j.base === 'futbol'){
+    if (/SHOOTOUT|PENALT/.test(n)) return 'Penales';
+    if (/END_OF|BREAK/.test(n)) return 'Descanso';
+    return m.reloj || m.det || 'En juego';
+  }
+  const reg = j.base === 'nhl' ? 3 : j.tipo === 'ncaab' ? 2 : 4;
+  let p;
+  if (per > reg) p = j.base === 'nhl' && /SHOOTOUT/.test(n) ? 'Penales' : 'T. extra' + (per - reg > 1 ? ' ' + (per - reg) : '');
+  else if (corto) p = j.tipo === 'ncaab' ? `${per}ª` : `${per}º`;
+  else p = j.tipo === 'ncaab' ? `${per}ª mitad` : `${ORD_V[per] || per + 'º'} ${j.base === 'nhl' ? 'periodo' : 'cuarto'}`;
+  if (/END_PERIOD|END_OF/.test(n)) return corto ? `Fin ${p}` : `Fin del ${p}`;
+  return m.reloj && !/^0?[:.]0+$/.test(m.reloj) ? `${p} · ${m.reloj}` : p;
+}
+function marcadorTxt(j){
+  const [a, b] = esFut(j) ? ['L', 'V'] : ['V', 'L'];
+  return `${j[a].abbr} ${j.dir.mar[a]}-${j.dir.mar[b]} ${j[b].abbr}`;
+}
+const edadTxt = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`; };
+function estadoVivoTxt(){
+  if (DIR.cargando) return 'Actualizando marcador y momios…';
+  return `Marcador y momios de hace <b>${edadTxt(DIR.tm)}</b>${Object.keys(LIGAS_V).length ? ' · aquí se actualizan solos cada minuto' : ''}${DIR.err ? ` · <span style="color:var(--gold)">${esc(DIR.err)}</span>` : ''}`;
+}
+function pintarEstadoVivo(){
+  const e = $('#vestado'), b = $('#vact');
+  if (e) e.innerHTML = estadoVivoTxt();
+  if (b) b.disabled = DIR.cargando;
+}
+function vivoHTML(j, k = 0){
+  const d = j.dir, m = d.mom, fut = esFut(j);
+  const [a, b] = fut ? ['L', 'V'] : ['V', 'L'];  // fútbol: local arriba; lo demás: visita arriba (como en la casa)
+  const otro = l => l === 'L' ? 'V' : 'L';
+  const fila = l => `<div class="veq ${d.mar[l] > d.mar[otro(l)] ? 'gana' : ''}">${logo(j[l].logo, 26)}${rk(j[l])}<b>${esc(j[l].nombre)}</b><span class="vsc">${d.mar[l]}</span></div>`;
+  const bt = (fam, etq) => {
+    const p = P[`v|${j.id}|${fam}`];
+    if (!p) return `<span class="vb off"><span>${esc(etq)}</span><b>cerrado</b></span>`;
+    const en = slip.some(x => x.id === p.id);
+    return `<button class="vb ${en ? 'in' : ''}" data-add="${p.id}" title="${en ? 'Quitar de mi parlay' : 'Agregar a mi parlay'}"><span>${esc(etq)}</span><b>${fmtM(p.momio)}</b><small>${en ? '✓ en tu parlay' : pct(p.est)}</small></button>`;
+  };
+  const mk = (nombre, bs) => `<div class="vmk"><span class="vl">${nombre}</span><div class="vbs">${bs.join('')}</div></div>`;
+  let mercados;
+  if (m){
+    const sp = l => l === 'L' ? m.sp_L : -m.sp_L;
+    mercados = '<div class="vmks">'
+      + mk('Ganador', fut ? [bt('ml_L', j.L.abbr), bt('emp', 'Empate'), bt('ml_V', j.V.abbr)] : [bt('ml_' + a, j[a].abbr), bt('ml_' + b, j[b].abbr)])
+      + (m.sp_L != null ? mk('Hándicap', [a, b].map(l => bt('hcp_' + l, `${j[l].abbr} ${fmtM2(sp(l))}`))) : '')
+      + (m.total != null ? mk('Total', [bt('tot_o', `Más de ${m.total}`), bt('tot_u', `Menos de ${m.total}`)]) : '')
+      + '</div>';
+  } else mercados = '<div class="vsin">Sin momios en vivo en este momento: la casa los cierra en las jugadas importantes y cerca del final.</div>';
+  const an = m && m.antes, xs = [];
+  if (an){
+    if (an.ml_L != null && an.ml_V != null){ const f = an.ml_L <= an.ml_V ? 'L' : 'V'; xs.push(`${j[f].corto} ${fmtM(an['ml_' + f])}`); }
+    if (an.sp_L != null && !fut) xs.push(`hándicap ${j.L.abbr} ${fmtM2(an.sp_L)}`);
+    if (an.total != null) xs.push(`total ${an.total}`);
+  }
+  return `<article class="card vcard" style="--i:${Math.min(k, 14)}">
+    <div class="meta"><span class="dep ${j.tipo}">${DEP[j.tipo]}</span><span>empezó ${esc(j.hora)}</span><span class="vrel"><i class="pv"></i>${esc(relojVivo(j))}</span></div>
+    <div class="vmar">${fila(a)}${fila(b)}</div>
+    ${mercados}
+    ${xs.length ? `<div class="vantes">Antes del partido: ${esc(xs.join(' · '))}</div>` : ''}
+  </article>`;
+}
+function vivoVistaHTML(){
+  const todos = enVivo(), js = todos.filter(j => st.dep === 'todos' || j.tipo === st.dep);
+  const cab = `<div class="vcab"><span class="vpill"><i class="pv"></i>En vivo</span><span id="vestado">${estadoVivoTxt()}</span>${Object.keys(LIGAS_V).length ? `<button class="btn chico" id="vact" ${DIR.cargando ? 'disabled' : ''}>Actualizar ahora</button>` : ''}</div>`;
+  const intro = `<p class="intro"><b>Partidos que ya empezaron.</b> Toca un momio para sumarlo a tu parlay (se puede mezclar con los que no han empezado). Son los de DraftKings en vivo, vía ESPN: se mueven en cada jugada, confírmalo en tu casa. El % es el de la casa en ese momento, no el de la historia, y el Pago Anticipado no cuenta en vivo.</p>`;
+  if (!js.length){
+    const prox = vivos().sort((x, y) => x.t - y.t)[0];
+    return cab + `<div class="vacio">No hay partidos en vivo ahorita${st.dep !== 'todos' && todos.length ? ` de ${esc(D.deportes[st.dep])} (de otros deportes sí: toca "Todos")` : ''}.${prox ? ` El siguiente: <b>${esc(nomJuego(prox))}</b> (${esc(cuando(prox))}).` : ''}</div>`;
+  }
+  const orden = ['nfl', 'nba', 'nhl', 'futbol', 'ncaaf', 'ncaab'], grupos = {};
+  for (const j of js) (grupos[j.liga_nombre] = grupos[j.liga_nombre] || []).push(j);
+  const claves = Object.keys(grupos).sort((x, y) => (orden.indexOf(grupos[x][0].tipo) - orden.indexOf(grupos[y][0].tipo)) || x.localeCompare(y));
+  return cab + intro + claves.map(k => `<div class="grupo">${ic(grupos[k][0].tipo)}<h2>${esc(k)}</h2><span>${grupos[k].length} en vivo</span></div>
+    <div class="lista">${grupos[k].map((j, i) => vivoHTML(j, i)).join('')}</div>`).join('');
+}
+// tira arriba de Partidos: lo que se está jugando, para que no se pierda lo que ya empezó
+function tiraVivoHTML(){
+  const js = enVivo();
+  if (!js.length) return '';
+  const item = j => { const [a, b] = esFut(j) ? ['L', 'V'] : ['V', 'L']; return `<span>${esc(j[a].abbr)} <b>${j.dir.mar[a]}</b> · ${esc(j[b].abbr)} <b>${j.dir.mar[b]}</b><small>${esc(relojVivo(j, true))}</small></span>`; };
+  return `<button class="vtira" data-tab="vivo" aria-label="Ver los partidos en vivo"><span class="vpill"><i class="pv"></i>En vivo</span><span class="vts">${js.slice(0, 10).map(item).join('')}</span><span class="vmas">${js.length === 1 ? 'Ver el partido' : 'Ver los ' + js.length} ›</span></button>`;
+}
+async function espn(url){
+  const r = await fetch(url, {cache: 'no-store'});
+  if (!r.ok) throw new Error('ESPN ' + r.status);
+  return r.json();
+}
+// ESPN ordena los partidos por fecha del este de EU
+const diaET = t => new Intl.DateTimeFormat('en-CA', {timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'}).format(t).replace(/\D/g, '');
+async function enTandas(xs, n, f){  // como Promise.all pero de n en n, para no pedirle mucho a ESPN de golpe
+  let i = 0;
+  await Promise.all(Array.from({length: Math.min(n, xs.length)}, async () => { while (i < xs.length){ const k = i++; await f(xs[k]); } }));
+}
+// ligas donde puede haber algo en juego: las que ya tienen partidos en vivo y las que tenían uno por empezar en las últimas 5 horas
+function ligasPorVer(){
+  const s = new Set(enVivo().map(j => j.liga)), ah = Date.now(), desde = ah - 5 * 3600e3;
+  D.juegos.forEach(j => { if (j.t <= ah + 60e3 && j.t > desde) s.add(j.liga); });
+  // y las que estaban en vivo cuando se armó la página (por si una actualización llegó vacía)
+  ((D.directo || {}).juegos || []).forEach(g => { if (new Date(g.fecha) > desde) s.add(g.liga); });
+  return [...s].filter(l => LIGAS_V[l]);
+}
+async function refrescarVivo(conMomios = true){
+  if (DIR.cargando || !Object.keys(LIGAS_V).length) return;
+  DIR.cargando = true; DIR.ti = Date.now(); pintarEstadoVivo();
+  const idsAntes = DIR.ids.join(), verTodo = st.tab === 'vivo';
+  try {
+    const ah = new Date(), dias = [...new Set([diaET(new Date(ah - 5 * 3600e3)), diaET(ah)])];
+    const ligas = ligasPorVer(), previos = Object.fromEntries(enVivo().map(j => [j.id, j]));
+    const lista = [];
+    let fallas = 0;
+    await enTandas(ligas, 6, async lg => {
+      try {
+        const sbs = await Promise.all(dias.map(d => espn(`${ESPN_B}/${LIGAS_V[lg][0]}/${lg}/scoreboard?dates=${d}`)));
+        const vistos = {};
+        sbs.forEach(sb => (sb.events || []).forEach(e => { const g = juegoVivoDe(e, lg); if (g) vistos[g.id] = g; }));
+        lista.push(...Object.values(vistos));
+      } catch {  // esa liga no contestó: se queda como estaba
+        fallas++;
+        Object.values(previos).filter(j => j.liga === lg).forEach(j => lista.push({id: j.id, liga: lg, fecha: j.fecha, mar: j.dir.mar, mom: j.dir.mom, viejo: true}));
+      }
+    });
+    // momios: todos si estás viendo En vivo; si no, solo los de los partidos que llevas en Mi parlay
+    const enSlip = new Set(slip.filter(l => l.directo).map(l => l.juego));
+    const quiero = g => !g.viejo && conMomios && (verTodo || enSlip.has(g.id));
+    await enTandas(lista.filter(quiero), 6, async g => {
+      try {
+        const m = momiosCore(await espn(`${ESPN_C}/${LIGAS_V[g.liga][0]}/leagues/${g.liga}/events/${g.id}/competitions/${g.id}/odds/200?_=${Date.now()}`));
+        if (m) g.mom = m;
+      } catch {}  // ESPN no tiene momios en vivo de ese partido (se queda el del scoreboard, si traía)
+    });
+    lista.forEach(g => { if (!g.viejo && !quiero(g) && !g.mom && previos[g.id]) g.mom = previos[g.id].dir.mom; });
+    lista.sort((x, y) => String(x.fecha).localeCompare(String(y.fecha)) || String(x.id).localeCompare(String(y.id)));
+    const todoFallo = ligas.length > 0 && fallas === ligas.length;
+    DIR.err = todoFallo ? 'ESPN no contestó: se queda lo último que había' : '';
+    if (!todoFallo){ DIR.t = new Date(); if (conMomios) DIR[verTodo ? 'tm' : 'ts'] = new Date(); }
+    fechar();
+    ponerVivo(lista);
+  } catch (e) { DIR.err = 'no se pudo actualizar'; }
+  DIR.cargando = false;
+  const escribiendo = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
+  if (!escribiendo && (st.tab === 'vivo' || st.tab === 'partidos' || idsAntes !== DIR.ids.join() || slip.some(l => l.directo))) render();
+  else pintarEstadoVivo();
+}
+
 // ---------- piezas visuales
 const esFut = j => j.tipo === 'futbol' || j.tipo === 'ufc';  // "A vs B" (local primero)
 // fútbol: Local vs Visita · el resto: Visita @ Local (como en la casa)
@@ -1117,7 +1453,7 @@ function vista(){
     const js = vivos().filter(j => (st.dep === 'todos' || j.tipo === st.dep) && (st.dia === 'todos' || j.dia === st.dia));
     const quedanHoy = vivos().filter(j => j.dia === 'Hoy' && (st.dep === 'todos' || j.tipo === st.dep)).length;
     const alcance = `<div class="alcance"><span>Armados con: <b>${st.dia === 'todos' ? 'todos los días' : esc(st.dia)}</b> · <b>${st.dep === 'todos' ? 'todos los deportes' : esc(D.deportes[st.dep])}</b>${nFiltros() ? ` · <b>${nFiltros()} filtro${nFiltros() > 1 ? 's' : ''}</b>` : ''}</span>
-      <span>Son las <b>${horaAhora()}</b>: solo partidos que no han empezado (<b>${js.length}</b>)</span>
+      <span>Son las <b>${horaAhora()}</b>: solo partidos que no han empezado (<b>${js.length}</b>)${enVivo().length ? ` · <button class="link" data-tab="vivo">los ${enVivo().length} que ya empezaron están en En vivo</button>` : ''}</span>
       <span>Casa: <b>${esc(CASA_SEL)}</b> (${esc(textoPA(CASA_SEL))})</span>
       ${EXCL.size ? `<span>Quitaste ${EXCL.size} pata${EXCL.size > 1 ? 's' : ''} · <button class="link" data-restablecer="1">restablecer</button></span>` : ''}
       ${st.dia === 'Hoy' && js.length && js.length < 10 ? `<span>Hoy quedan ${js.length} partidos: los parlays pueden tener hasta ${js.length} patas.</span>` : ''}</div>`;
@@ -1158,8 +1494,10 @@ function vista(){
     const grupos = {};
     for (const j of js) (grupos[j.liga_nombre] = grupos[j.liga_nombre] || []).push(j);
     const claves = Object.keys(grupos).sort((a, b) => (orden.indexOf(grupos[a][0].tipo) - orden.indexOf(grupos[b][0].tipo)) || (grupos[a][0].t - grupos[b][0].t));
-    m.innerHTML = filtroHTML() + misEquiposTira() + (js.length ? claves.map(k => `<div class="grupo">${ic(grupos[k][0].tipo)}<h2>${esc(k)}</h2><span>${grupos[k].length} ${grupos[k][0].tipo === 'ufc' ? 'pelea' : 'partido'}${grupos[k].length > 1 ? 's' : ''}</span></div>
+    m.innerHTML = filtroHTML() + tiraVivoHTML() + misEquiposTira() + (js.length ? claves.map(k => `<div class="grupo">${ic(grupos[k][0].tipo)}<h2>${esc(k)}</h2><span>${grupos[k].length} ${grupos[k][0].tipo === 'ufc' ? 'pelea' : 'partido'}${grupos[k].length > 1 ? 's' : ''}</span></div>
       <div class="fichas">${grupos[k].map((j, i) => fichaHTML(j, i)).join('')}</div>`).join('') : `<div class="vacio">Nada con estos filtros.</div>`);
+  } else if (st.tab === 'vivo'){
+    m.innerHTML = vivoVistaHTML();
   } else if (st.tab === 'apuestas'){
     m.innerHTML = apuestasHTML();
   } else if (st.tab === 'stats'){
@@ -1704,8 +2042,9 @@ function agregar(id, quitarSiEsta = true, sinRender = false){
   else {
     const p = P[id], j = J[p.juego];
     slip.push({id, texto: textoPata(p), juego: p.juego, jn: `${DEP[p.deporte]} · ${nomJuego(j)}`,
-               cuando: cuando(j, true), orden: j.fecha, est: estDe(p), momio: momioSug(p), aprox: p.momio == null,
-               regla: p.regla, liga: j.liga, sport: j.sport, base: j.base, tipo: j.tipo, fecha: j.fecha, partido: nomJuego(j), pa: !!p.pa});
+               cuando: p.directo ? 'EN VIVO' : cuando(j, true), orden: j.fecha, est: estDe(p), momio: momioSug(p), aprox: p.momio == null,
+               regla: p.regla, liga: j.liga, sport: j.sport, base: j.base, tipo: j.tipo, fecha: j.fecha, partido: nomJuego(j), pa: !!p.pa,
+               ...(p.directo ? {directo: true} : {})});
     ultimoAgregado = id;
     slip.sort((x, y) => (x.orden || '').localeCompare(y.orden || ''));
   }
@@ -1877,12 +2216,18 @@ function slipHTML(){
       <div class="fila"><span>Apostaste</span><input id="r-monto" value="${apuesta}" inputmode="numeric"></div>
       <div class="fila"><span>Momio total que te dio la casa</span><input id="r-momio" value="${fmtM(amer(d))}" inputmode="numeric"></div>
       <div class="btns"><button class="btn oro" id="r-ok">Guardar</button><button class="btn" id="r-no">Cancelar</button></div></div>` : '';
+  // etiqueta de cada pata: en vivo (con marcador), ya empezó o ya se acabó
+  const marcaCorta = jj => { const [a, b] = esFut(jj) ? ['L', 'V'] : ['V', 'L']; return `${jj.dir.mar[a]}-${jj.dir.mar[b]}`; };  // en el orden del nombre del partido
+  const tagPata = (l, jj) => jj && jj.dir ? ` <span class="tag envivo">${l.directo ? 'en vivo' : 'ya empezó'} · ${marcaCorta(jj)} · ${esc(relojVivo(jj, true))}</span>`
+    : l.directo ? ' <span class="tag ya">ya no está en vivo</span>' : jj && !jj.vivo ? ' <span class="tag ya">ya empezó</span>' : '';
+  const notaPata = (l, jj) => l.directo ? (l.cerrada ? (jj && jj.dir ? ' · <b style="color:var(--no)">la casa lo cerró ahorita</b>' : ' · último momio que tuvo') : l.fijo ? ' · momio que pusiste tú' : ' · momio en vivo') : (l.aprox ? ' · momio aproximado' : '');
   return `<h2>Mi parlay · ${slip.length} pata${slip.length > 1 ? 's' : ''}</h2>
     <p class="hint">Cambia los momios por los de tu casa (los punteados son aproximados).</p>
+    ${slip.some(l => l.directo) ? '<div class="aviso w" style="margin-bottom:8px">Llevas patas en vivo: su momio se mueve con el partido y aquí se actualiza solo cada minuto. Confírmalo en tu casa antes de apostar.</div>' : ''}
     <div class="legs">${slip.map((l, i) => { const jj = J[l.juego]; return `<div class="leg">${P[l.id] ? avatar(P[l.id], 34) : '<span></span>'}
-      <div class="lb"><div class="lt">${esc(l.texto)}</div><div class="lj"><span class="cuando">${esc(jj ? cuando(jj, true) : (l.cuando || ''))}</span>${jj && !jj.vivo ? ' <span class="tag ya">ya empezó</span>' : ''} · ${esc(l.jn)}</div></div>
+      <div class="lb"><div class="lt">${esc(l.texto)}</div><div class="lj"><span class="cuando">${esc(jj ? cuando(jj, true) : (l.cuando || ''))}</span>${tagPata(l, jj)} · ${esc(l.jn)}</div></div>
       <button class="x" data-quitar="${i}" title="Quitar" aria-label="Quitar pata">×</button>
-      <div class="lf"><span class="lp">prob. <b>${pct(P[l.id] ? estDe(P[l.id]) : l.est)}</b>${l.aprox ? ' · momio aproximado' : ''}</span><input class="${l.aprox ? 'aprox' : ''}" data-mi="${i}" value="${fmtM(l.momio)}" inputmode="numeric" aria-label="Momio"></div></div>`; }).join('')}</div>
+      <div class="lf"><span class="lp">prob. <b>${pct(P[l.id] ? estDe(P[l.id]) : l.est)}</b>${notaPata(l, jj)}</span><input class="${l.aprox ? 'aprox' : ''}" data-mi="${i}" value="${fmtM(l.momio)}" inputmode="numeric" aria-label="Momio"></div></div>`; }).join('')}</div>
     <div class="define" style="margin-top:8px">Se define <b>${esc(ju ? cuando(ju, true) : (u.cuando || ''))}</b> (cobras cuando termina el último)</div>
     <div class="hero"><div><small>Momio total</small><b>${fmtM(amer(d))}</b><span>${slip.length} pata${slip.length > 1 ? 's' : ''}</span></div>
       <div class="cobro"><small>Cobras</small><b>${pesos(apuesta * d)}</b><span>ganas ${pesos(apuesta * (d - 1))}</span></div></div>
@@ -1915,11 +2260,14 @@ if (SERVIDOR){
   fetch('/api/ia/estado').then(r => r.json()).then(e => { IA.estado = e; if (st.tab === 'stats') render(); }).catch(() => {});
 }
 
+const textoFecha = () => { const nv = enVivo().length; return `Son las ${horaAhora()} · ${vivos().length} partidos por jugar${nv ? ` · ${nv} en vivo` : ''} · datos de ${D.titulo}`; };
 function render(){
-  const vv = vivos();
-  $('#fecha').textContent = `Son las ${horaAhora()} · ${vv.length} partidos por jugar · datos de ${D.titulo}${PUBLICO ? ' (se actualiza cada 15 min, de 8 am a medianoche)' : ''}`;
+  const vv = vivos(), lv = enVivo(), enTabVivo = st.tab === 'vivo';
+  $('#fecha').textContent = textoFecha() + (PUBLICO ? ' (se actualiza cada 15 min, de 8 am a medianoche)' : '');
   if (st.tab === 'stats' || (PUBLICO && st.tab === 'apuestas')) st.tab = 'candados';  // Stats e IA quitada por ahora (sin presupuesto)
-  const deps = ['todos', ...ORDEN_DEP.filter(t => vv.some(j => j.tipo === t))];
+  // en En vivo los deportes salen de lo que se está jugando (y los días no aplican)
+  const fuente = enTabVivo ? lv : vv;
+  const deps = ['todos', ...ORDEN_DEP.filter(t => fuente.some(j => j.tipo === t))];
   if (!deps.includes(st.dep)) st.dep = 'todos';
   // los días salen del deporte elegido (así no aparecen días vacíos)
   const infoDia = {};
@@ -1933,7 +2281,7 @@ function render(){
   if (!$('#act').innerHTML) $('#act').innerHTML = `${ic('actualizar')}<span class="tl">Actualizar</span>`;
   PLS = construirParlays();
   // deportes: fichas con ícono (en cel solo el ícono; los de NCAA llevan "NCAA" chiquito)
-  const nDep = t => vv.filter(j => (t === 'todos' || j.tipo === t) && (st.dia === 'todos' || j.dia === st.dia)).length;
+  const nDep = t => fuente.filter(j => (t === 'todos' || j.tipo === t) && (enTabVivo || st.dia === 'todos' || j.dia === st.dia)).length;
   const fichaDep = t => {
     const n = nDep(t), todo = t === 'todos', nom = todo ? 'Todos los deportes' : D.deportes[t];
     return `<button class="dp ${todo ? 'todo' : ''} ${st.dep === t ? 'on' : ''} ${n ? '' : 'vacio'}" data-dep="${t}" style="--c:var(--${todo ? 'gold' : t})" title="${esc(nom)} · ${n} partidos" aria-label="${esc(nom)}" aria-pressed="${st.dep === t}">`
@@ -1946,7 +2294,7 @@ function render(){
     return `<button class="dia ${d === 'Hoy' ? 'hoy' : ''} ${st.dia === d ? 'on' : ''}" data-dia="${esc(d)}" title="${esc(fechaCorta(x.t))} · ${x.n} partidos" aria-pressed="${st.dia === d}"><span class="dd">${dd}</span><span class="dn">${x.t.getDate()}</span></button>`;
   };
   $('#filtros').innerHTML = `<div class="frow deps" role="group" aria-label="Deporte">${deps.map(fichaDep).join('')}</div>`
-    + `<div class="frow dias" role="group" aria-label="Día" style="--cols:${dias.length <= 8 ? Math.max(dias.length, 6) : Math.ceil(dias.length / 2)}">${dias.map(fichaDia).join('')}</div>`;
+    + (enTabVivo ? '' : `<div class="frow dias" role="group" aria-label="Día" style="--cols:${dias.length <= 8 ? Math.max(dias.length, 6) : Math.ceil(dias.length / 2)}">${dias.map(fichaDia).join('')}</div>`);
   // casa: botón con ícono que despliega la lista (cambia el Pago Anticipado)
   $('#casabtn').innerHTML = `${ic('casa')}<span class="tl">${esc(CASA_SEL)}</span>${ic('abajo', 'car')}`;
   $('#casabtn').classList.toggle('on', st.casa);
@@ -1957,14 +2305,18 @@ function render(){
   const cnt = k => D[k].filter(i => pasaFiltro(P[i]) && (k !== 'candados' || momioSug(P[i]) >= MOMIO_MIN_CANDADO)).length;
   const pend = APS.filter(a => !(a.resultado || (EST_AP[a.id] || {}).estado) || (a.resultado || (EST_AP[a.id] || {}).estado) === 'pendiente').length;
   const TABS = [['partidos', 'Partidos', vv.filter(j => (st.dep === 'todos' || j.tipo === st.dep) && (st.dia === 'todos' || j.dia === st.dia)).length],
+    ['vivo', 'En vivo', lv.length],
     ['candados', 'Candados', cnt('candados')], ['joyitas', 'Joyitas', cnt('joyitas')], ['parlays', 'Parlays', PLS.length], ['equipos', 'Equipos', PERFIL.eq.length ? '★' + PERFIL.eq.length : Object.keys(EQ).length],
     ['apuestas', 'Mis apuestas', pend ? pend + ' en juego' : APS.length], ['historial', 'Historial', D.historial && D.historial.total ? D.historial.total.n : 0]]
     .filter(([k]) => !PUBLICO || !['stats', 'apuestas'].includes(k));
-  $('#tabs').innerHTML = TABS.map(([k, t, n]) => `<button class="tab ${st.tab === k ? 'on' : ''}" data-tab="${k}">${ic(k)}${t}<span class="n">${n}</span></button>`).join('');
-  // cel: barra de abajo con 4 secciones + "Más" (o Historial en la versión de los compas)
-  const extra = TABS.slice(4);
+  const hay = (k, n) => k === 'vivo' && n ? 'hay' : '';  // En vivo se pinta de rojo cuando hay partidos jugándose
+  $('#tabs').innerHTML = TABS.map(([k, t, n]) => `<button class="tab ${st.tab === k ? 'on' : ''} ${hay(k, n)}" data-tab="${k}">${ic(k)}${t}<span class="n">${n}</span></button>`).join('');
+  // cel: barra de abajo con 5 secciones + "Más" (o Historial en la versión de los compas)
+  const extra = TABS.slice(5);
   const enExtra = extra.some(([k]) => k === st.tab);
-  $('#nav').innerHTML = TABS.slice(0, 4).map(([k, t, n]) => `<button class="${st.tab === k ? 'on' : ''}" data-tab="${k}">${ic(k)}${t}${(k === 'candados' || k === 'joyitas') && n ? `<span class="bd">${n}</span>` : ''}</button>`).join('')
+  $('#nav').style.setProperty('--nn', 6);
+  $('#nav').classList.add('seis');
+  $('#nav').innerHTML = TABS.slice(0, 5).map(([k, t, n]) => `<button class="${st.tab === k ? 'on' : ''} ${hay(k, n)}" data-tab="${k}">${ic(k)}${t}${(k === 'candados' || k === 'joyitas') && n ? `<span class="bd">${n}</span>` : ''}${k === 'vivo' && n ? `<span class="bd rojo">${n}</span>` : ''}</button>`).join('')
     + (extra.length === 1 ? `<button class="${st.tab === extra[0][0] ? 'on' : ''}" data-tab="${extra[0][0]}">${ic(extra[0][0])}${extra[0][1]}</button>`
                           : `<button class="${enExtra || st.mas ? 'on' : ''}" data-mas="1">${ic('mas')}Más</button>`);
   $('#mas').classList.toggle('on', st.mas);
@@ -2000,8 +2352,9 @@ function render(){
 }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-add],[data-combo],[data-dep],[data-dia],[data-tab],[data-toggle],[data-quitar],[data-cargar],[data-res],[data-borrar],[data-cubrir],[data-excluir],[data-restablecer],[data-fset],[data-fmulti],[data-flimpiar],[data-ejemplo],[data-fabrir],[data-trslug],[data-monto],#copiar,#vaciar,#fab,#hoy,#lometi,#r-ok,#r-no,#filbtn,#completar,#act,#ia-ir,#ia-borrar,#tr-ir,#imagen,#velo,[data-juego],[data-volver],[data-mas],#filbtn2,#casabtn,[data-casa],[data-eq],[data-jg],[data-seguir],[data-liga]');
+  const t = e.target.closest('[data-add],[data-combo],[data-dep],[data-dia],[data-tab],[data-toggle],[data-quitar],[data-cargar],[data-res],[data-borrar],[data-cubrir],[data-excluir],[data-restablecer],[data-fset],[data-fmulti],[data-flimpiar],[data-ejemplo],[data-fabrir],[data-trslug],[data-monto],#copiar,#vaciar,#fab,#hoy,#lometi,#r-ok,#r-no,#filbtn,#completar,#act,#ia-ir,#ia-borrar,#tr-ir,#imagen,#velo,[data-juego],[data-volver],[data-mas],#filbtn2,#casabtn,[data-casa],[data-eq],[data-jg],[data-seguir],[data-liga],#vact');
   if (!t) return;
+  if (t.id === 'vact') { refrescarVivo(true); return; }
   const aqui = () => ({tab: st.tab, juego: st.juego, eq: st.eq, jg: st.jg});
   if (t.dataset.eq) { PILA.push(aqui()); Object.assign(st, {tab: 'equipos', eq: t.dataset.eq, jg: null, juego: null, mas: false}); render(); scrollTo(0, 0); return; }
   if (t.dataset.jg) { PILA.push(aqui()); Object.assign(st, {tab: 'equipos', jg: t.dataset.jg, eq: null, juego: null, mas: false}); render(); scrollTo(0, 0); return; }
@@ -2031,7 +2384,10 @@ document.addEventListener('click', async e => {
   else if (t.dataset.combo) { const c = D.combos.find(x => x.id === t.dataset.combo); agregar(c.a, false, true); agregar(c.b, false); }
   else if (t.dataset.dep) { st.dep = t.dataset.dep; render(); }
   else if (t.dataset.dia) { st.dia = t.dataset.dia; render(); }
-  else if (t.dataset.tab) { st.tab = t.dataset.tab; st.juego = null; st.eq = null; st.jg = null; PILA = []; st.mas = false; render(); scrollTo(0, 0); }
+  else if (t.dataset.tab) {
+    st.tab = t.dataset.tab; st.juego = null; st.eq = null; st.jg = null; PILA = []; st.mas = false; render(); scrollTo(0, 0);
+    if (st.tab === 'vivo' && Date.now() - DIR.tm > 20e3) refrescarVivo(true);  // al entrar a En vivo: lo del momento
+  }
   else if (t.dataset.toggle) document.getElementById('j' + t.dataset.toggle).classList.toggle('open');
   else if (t.dataset.quitar) { slip.splice(+t.dataset.quitar, 1); guardar(); render(); }
   else if (t.dataset.cargar) {
@@ -2111,7 +2467,7 @@ document.addEventListener('change', e => {
   if (t.dataset.mi) {
     const v = parseInt(String(t.value).replace(/[^\d-]/g, ''), 10);
     const l = slip[+t.dataset.mi];
-    if (Math.abs(v) >= 100) { l.momio = v; l.aprox = false; }
+    if (Math.abs(v) >= 100) { l.momio = v; l.aprox = false; if (l.directo) l.fijo = true; }  // en vivo: ya no lo mueve la actualización
     guardar(); render();
   } else if (t.id === 'apuesta') {
     apuesta = Math.max(1, parseFloat(String(t.value).replace(/[^\d.]/g, '')) || 50); guardar(); render();
@@ -2142,6 +2498,7 @@ addEventListener('scroll', () => {
   document.querySelector('header').classList.toggle('oculto', innerWidth <= 980 && dy > 0 && y > 160 && !st.casa);
   ultY = y;
 }, {passive: true});
+ponerVivo((D.directo || {}).juegos || []);  // lo que estaba en vivo cuando se armó la página
 render();
 // cada minuto revisa la hora: si empezó un partido, lo quita y rearma los parlays
 setInterval(() => {
@@ -2149,9 +2506,24 @@ setInterval(() => {
   const antes = vivos().map(j => j.id).join() + '|' + D.juegos.map(j => j.dia).join();
   fechar();
   const ahora = vivos().map(j => j.id).join() + '|' + D.juegos.map(j => j.dia).join();
-  if (antes !== ahora) render();
-  else $('#fecha').textContent = `Son las ${horaAhora()} · ${vivos().length} partidos por jugar · datos de ${D.titulo}`;
+  if (antes !== ahora){
+    render();
+    if (Date.now() - DIR.t > 30e3) refrescarVivo(st.tab === 'vivo' || slip.some(l => l.directo));  // empezó un partido: que salga en En vivo
+  }
+  else $('#fecha').textContent = textoFecha();
 }, 60000);
+// en vivo: con la pestaña abierta (o con patas en vivo en Mi parlay) marcador y momios se piden a ESPN cada ~45 s;
+// en las demás pestañas, solo el marcador cada 5 min. Con la página escondida no se pide nada.
+function tocaVivo(){
+  const ah = Date.now(), conPatas = slip.some(l => l.directo);
+  if (document.hidden || ah - (DIR.ti || 0) < 40e3) return;  // y nunca más seguido que cada 40 s, aunque ESPN esté fallando
+  if (st.tab === 'vivo'){ if (ah - DIR.tm > VIVO_CADA) refrescarVivo(true); }
+  else if (conPatas){ if (ah - Math.max(DIR.tm, DIR.ts) > VIVO_CADA) refrescarVivo(true); }
+  else if (ah - DIR.t > VIVO_FONDO) refrescarVivo(false);
+}
+setInterval(() => { pintarEstadoVivo(); tocaVivo(); }, 10000);
+document.addEventListener('visibilitychange', tocaVivo);
+if (Date.now() - DIR.t > 60e3) refrescarVivo(st.tab === 'vivo' || slip.some(l => l.directo));  // la página puede tener hasta 15 min
 </script>
 </body>
 </html>

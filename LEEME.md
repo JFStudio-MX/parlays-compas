@@ -41,6 +41,13 @@ Datos gratis de ESPN: momios de DraftKings, resultados, jugadas, lesiones, pron�
   - **Mediano**: busca +500.
   - **Bombazo**: busca +2000.
   - Cada pata dice **por qué** entró (promedio contra la línea, cuántas veces pegó, lo que da la casa, PA, rival, alertas) y arriba un resumen con la pata más floja. Con **×** la quitas y el parlay se rearma.
+- **En vivo** (desde el 2 dic): los partidos que ya empezaron, con marcador, reloj y momios en vivo de ganador, hándicap y total. Tocas un momio y entra a Mi parlay (se puede mezclar con lo que no ha empezado).
+  - Los momios son de "DraftKings - Live Odds" vía ESPN (`envivo.py`). Cada corrida (cada 15 min en la versión de los compas) deja la foto del momento; con la pestaña abierta, el navegador le vuelve a preguntar a ESPN cada ~45 s, así que no hay que esperar la corrida.
+  - En las demás pestañas solo se revisa el marcador cada 5 min (para la tira roja de arriba de Partidos y el contador). Con la página escondida no se pide nada.
+  - Las patas en vivo de Mi parlay siguen al momio del momento hasta que lo cambias a mano. Si la casa cierra el mercado, la pata lo dice.
+  - El porcentaje es el de la casa en ese momento (sin su comisión), no el de la historia. El Pago Anticipado no cuenta en vivo.
+  - Solo trae ganador, hándicap y total: ESPN no publica jugadores ni córners en vivo. Lo que ya empezó no entra a Candados, Joyitas ni Parlays armados.
+  - "cerrado" = la casa quitó ese momio un momento (jugada importante o final del partido).
 - **⚡ Armar parlay de hoy**: los mismos parlays, solo con lo que queda de hoy.
 - **⚙ Filtrar**: buscar equipo o jugador, tipo de apuesta (ganador, totales, puntos, yardas…), rango de momio, probabilidad mínima, solo momio real, solo con PA de tu casa, sin alertas, ligas y orden. Aplica a todas las pestañas y a los parlays armados.
 - **🔄 Actualizar**: vuelve a bajar momios y lesiones sin cerrar la página.
@@ -144,6 +151,7 @@ Mándale el parlay como lo metiste (casa, monto, momio total y cada pata). Lo ag
 | `mercados.py` | Apuestas, candados, joyitas, combinadas y armado de parlays. |
 | `contexto.py` | Descanso, enfrentamientos, clima, porteros, árbitros y lo que permite cada rival. |
 | `arbitros.py` | Quién pita y su promedio de tarjetas (football-data.co.uk: Premier, Championship, Escocia; sale 2–4 días antes de cada jornada). |
+| `envivo.py` | Partidos en vivo: marcador y momios del momento (la página tiene los mismos lectores en JavaScript). |
 | `historial.py` | Calificación automática y tus apuestas. |
 | `perfiles.py` | Perfiles de equipos y jugadores, resultados de la temporada y tablas (pestaña Equipos). |
 | `calibrar.py` | Corrección con el historial: aprende cuánto se pasa cada deporte, tipo de apuesta y categoría. |

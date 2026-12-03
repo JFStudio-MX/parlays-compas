@@ -22,6 +22,7 @@ import arbitros as fd_arbitros
 import avisos
 import calibrar
 import contexto
+import envivo
 import historial
 import mercados
 import modelo
@@ -670,10 +671,20 @@ def main():
     elif cortos:
         aviso = f"Con poco historial (menos de 5 partidos): {', '.join(cortos)}. Tómalos con calma."
 
+    # ---- en vivo: marcador y momios del momento (al final, para que salgan lo más frescos posible).
+    # Si falla, la página sale igual: con ella abierta, el navegador los pide directo a ESPN.
+    try:
+        vivos = envivo.buscar(ligas, datetime.now(MX))
+    except Exception as e:
+        print(f"   (en vivo: {e})")
+        vivos = []
+    directo = {"generado": datetime.now(MX).isoformat(), "juegos": vivos, "ligas": envivo.ligas_pagina(ligas)}
+
     datos = {
         "generado": ahora.isoformat(),
         "titulo": f"{DIAS_ES[ahora.weekday()]} {ahora.day} {MESES_ES[ahora.month - 1]} · {ahora:%H:%M}",
         "juegos": juegos,
+        "directo": directo,
         "picks": {i: PICKS[i] for i in usados},
         "candados": [p["id"] for p in sorted(cand_final, key=lambda p: (p["candado"] == "casi", -mercados.valor_candado(p)))],
         "joyitas": [p["id"] for p in joy_final],
@@ -718,8 +729,8 @@ def main():
         import publicar
         print(f"   Versión para los compas (cifrada): {publicar.publicar(datos, plantilla)}")
     print(f"   Perfiles: {len(equipos)} equipos · {len(jugadores)} jugadores · {len(tablas)} tablas")
-    print(f"\nListo: {len(juegos)} partidos · {len(cand_final)} candados · {len(joy_final)} joyitas · "
-          f"{len(combos)} combinadas · {n_cal} apuestas calificadas")
+    print(f"\nListo: {len(juegos)} partidos · {len(vivos)} en vivo · {len(cand_final)} candados · "
+          f"{len(joy_final)} joyitas · {len(combos)} combinadas · {n_cal} apuestas calificadas")
 
     if args.avisar:
         joyas_hoy = [p for p in joy_final if a_mx(J[p["juego"]]["fecha"]).date() == ahora.date()]
