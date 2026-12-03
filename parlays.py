@@ -29,6 +29,7 @@ import modelo
 import props_odds
 from mercados import PICKS
 import perfiles
+import tarde
 import ufc
 from nucleo import (AQUI, B, BASE, BLOQUEO, CACHE, CASAS_PA, COPAS, DATOS, DEPORTE, DIAS_ES, INDIVIDUALES, LIGAS,
                     LIGAS_DOMESTICAS,
@@ -715,8 +716,15 @@ def main():
         vivos = []
     directo = {"generado": datetime.now(MX).isoformat(), "juegos": vivos, "ligas": envivo.ligas_pagina(ligas)}
 
+    try:
+        parlay_tarde = tarde.armar(juegos, PICKS, ahora)
+    except Exception as e:  # si falla, la página sale igual sin esa tarjeta
+        print(f"   (parlay de la tarde: {e})")
+        parlay_tarde = None
+
     datos = {
         "generado": ahora.isoformat(),
+        "tarde": parlay_tarde,
         "titulo": f"{DIAS_ES[ahora.weekday()]} {ahora.day} {MESES_ES[ahora.month - 1]} · {ahora:%H:%M}",
         "juegos": juegos,
         "directo": directo,
@@ -763,6 +771,10 @@ def main():
     if args.publico:
         import publicar
         print(f"   Versión para los compas (cifrada): {publicar.publicar(datos, plantilla)}")
+        try:
+            print(f"   Versión para la gente (abierta, +18): {publicar.publicar_gente(datos, plantilla)}")
+        except (Exception, SystemExit) as e:  # si falla, la de los compas sale igual
+            print(f"   (versión para la gente: {e})")
     print(f"   Perfiles: {len(equipos)} equipos · {len(jugadores)} jugadores · {len(tablas)} tablas")
     print(f"\nListo: {len(juegos)} partidos · {len(vivos)} en vivo · {len(cand_final)} candados · "
           f"{len(joy_final)} joyitas · {len(combos)} combinadas · {n_cal} apuestas calificadas")

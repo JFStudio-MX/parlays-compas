@@ -822,6 +822,7 @@ const ICONOS = {
 };
 const ic = (k, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONOS[k] || ''}</svg>`;
 const PUBLICO = !!D.config.publico;  // versión para los compas: sin apuestas, sin Stats/IA, sin Actualizar
+const GENTE = !!D.config.gente;  // versión para la gente: además sin clave, sin fotos ni logos (puras siglas) y con aviso de +18
 const SERVIDOR = !PUBLICO && location.protocol.startsWith('http');
 const CASAS_PA = D.config.casas_pa || {};
 const CASAS = ['Playdoit', 'Caliente', 'Draftea', 'Stake'];
@@ -1031,6 +1032,56 @@ function construirParlays(){
   return PLS;
 }
 
+// ---------- parlay de la tarde: $10 para cobrar $2,000+ con puros momios negativos, antes de la NBA (tarde.py)
+const TARDE = {monto: 10, meta: 2000, max: 14};
+const bonoTarde = n => CASA_SEL === 'Playdoit' ? (n >= 10 ? .35 : n === 9 ? .25 : 0) : 0;  // lo que dio Playdoit el 2 dic
+const cobroTarde = (d, n) => TARDE.monto * (1 + (d - 1) * (1 + bonoTarde(n)));
+function parlayTarde(){
+  const T = D.tarde, ya = Date.now();
+  if (!T || new Date(T.limite) < ya) return null;
+  const vale = p => new Date(p.iso) > ya;
+  if (T.fijo && T.mano.length && T.mano.every(vale)) return T.mano;
+  const grupos = {};
+  // lo puesto a mano y lo de ESPN del mismo partido (mismo equipo a la misma hora) van en un solo grupo
+  const aMano = T.mano.filter(vale), nom = p => p.partido.split(' vs ').map(e => sinAcentos(e).toLowerCase());
+  const mismo = p => aMano.find(q => +new Date(q.iso) === +new Date(p.iso) && nom(q).some(a => nom(p).some(b => a.includes(b) || b.includes(a))));
+  for (const p of [...aMano, ...T.patas.filter(vale)]){ const g = (mismo(p) || p).g; (grupos[g] = grupos[g] || []).push(p); }
+  // la más probable que llega a la meta: tabla por número de patas y pago acumulado (una pata por partido)
+  const R = 50, TOPE = Math.ceil(Math.log(TARDE.meta / TARDE.monto) * R) + 1;
+  let tabla = new Map([['0|0', {lp: 0, ld: 0, legs: []}]]);
+  for (const xs of Object.values(grupos)){
+    const sig = new Map(tabla);
+    for (const e of tabla.values()) for (const p of xs){
+      if (e.legs.length >= TARDE.max) continue;
+      const ld = e.ld + Math.log(dec(p.m)), lp = e.lp + Math.log(p.p), k = (e.legs.length + 1) + '|' + Math.min(TOPE, Math.floor(ld * R));
+      if (!sig.has(k) || sig.get(k).lp < lp) sig.set(k, {lp, ld, legs: [...e.legs, p]});
+    }
+    tabla = sig;
+  }
+  let mejor = null, cerca = null;
+  for (const e of tabla.values()){
+    const c = cobroTarde(Math.exp(e.ld), e.legs.length);
+    if (c >= TARDE.meta && (!mejor || e.lp > mejor.lp)) mejor = e;
+    if (e.legs.length > 1 && (!cerca || c > cerca.c)) cerca = {...e, c};
+  }
+  return (mejor || cerca || {}).legs || null;
+}
+const horaTarde = iso => new Date(iso).toLocaleTimeString('es-MX', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Mexico_City'});
+const datosTarde = legs => {
+  const d = legs.reduce((a, p) => a * dec(p.m), 1), prob = legs.reduce((a, p) => a * p.p, 1);
+  return {d, prob, cobra: cobroTarde(d, legs.length), bono: bonoTarde(legs.length), antes: horaTarde(legs.reduce((a, p) => new Date(p.iso) < new Date(a) ? p.iso : a, legs[0].iso))};
+};
+function tardeHTML(){
+  const legs = parlayTarde();
+  if (!legs || legs.length < 2) return '';
+  const x = datosTarde(legs);
+  return `<div class="lista pls" style="margin-bottom:16px"><div class="pl"><div><h3>Parlay de la tarde · ${legs.length} patas</h3><p class="d">Puros momios negativos y se define antes de la NBA. Métela antes de las <b>${x.antes}</b>.${x.cobra < TARDE.meta ? ' Con lo que queda hoy ya no alcanza para ' + pesos(TARDE.meta) + '.' : ''}</p></div>
+    <div class="legl">${legs.map((p, i) => `<div class="lgi"><b style="width:22px;text-align:center;color:var(--mu)">${i + 1}</b><div style="min-width:0;flex:1"><div class="t">${esc(p.t)}</div><div class="m"><span class="cuando">${horaTarde(p.iso)}</span>${esc(p.partido)} · ${esc(p.liga)}</div></div><div class="mo">${p.aprox ? '≈' : ''}${fmtM(p.m)}<small>${pct(p.p)}</small></div></div>`).join('')}</div>
+    <div class="res"><div>Momio<b>${fmtM(amer(x.d))}</b></div><div>Con ${pesos(TARDE.monto)} cobras<b>${pesos(x.cobra)}</b></div><div>Sin bono<b>${pesos(TARDE.monto * x.d)}</b></div><div>Pega<b>1 de cada ${Math.round(1 / x.prob).toLocaleString('es-MX')}</b></div></div>
+    ${x.bono ? `<p class="d">Cuenta el bono de ${Math.round(x.bono * 100)}% que dio Playdoit el 2 dic: revisa que te salga en el boleto.</p>` : ''}
+    <button class="btn pri" id="copiartarde">Copiar lista para buscar</button></div></div>`;
+}
+
 // ---------- derechas: una sola apuesta al ganador, donde la casa cobra menos ya contando el Pago Anticipado
 // (igual que mercados.derechas en Python)
 const DERECHA_MOMIO = [-200, 400];
@@ -1177,7 +1228,7 @@ function juegoVivoDe(e, lg){  // un evento del scoreboard -> partido en vivo (nu
   const rank = x => (x.curatedRank || {}).current || 99;
   if (tipo.startsWith('ncaa') && Math.min(rank(cs.home), rank(cs.away)) > 25) return null;  // NCAA: solo con equipos del top 25
   const eq = x => { const t = x.team || {}; return {id: String(t.id), abbr: t.abbreviation || (t.displayName || '').slice(0, 3).toUpperCase(),
-    corto: t.shortDisplayName || t.name || t.displayName, nombre: t.displayName, logo: t.logo || ((t.logos || [{}])[0] || {}).href,
+    corto: t.shortDisplayName || t.name || t.displayName, nombre: t.displayName, logo: GENTE ? `mono:${t.abbreviation || siglas(t.displayName)}:${t.color || ''}` : t.logo || ((t.logos || [{}])[0] || {}).href,
     color: t.color, color2: t.alternateColor, rank: rank(x) <= 25 ? rank(x) : null}; };
   return {id: String(e.id), liga: lg, liga_nombre: nombre, tipo, base, sport, fecha: e.date, L: eq(cs.home), V: eq(cs.away),
     mar: {L: parseInt(cs.home.score, 10) || 0, V: parseInt(cs.away.score, 10) || 0, reloj: c.status.displayClock, periodo: c.status.period,
@@ -1408,7 +1459,16 @@ function cuando(j, largo){
   const hm = j.dia === 'Hoy' || j.dia === 'Mañana';
   return largo ? `${hm ? j.dia + ' · ' : ''}${j.dl} · ${j.hora}` : `${hm ? j.dia : j.dl} ${j.hora}`;
 }
+// versión para la gente: en vez de escudos y fotos, un círculo con las siglas y el color del equipo ("mono:SIGLAS:color")
+const siglas = n => { const x = String(n || '').split(/[\s-]+/).filter(Boolean); return (x.length > 1 ? x[0][0] + x[x.length - 1][0] : (x[0] || '').slice(0, 3)).toUpperCase(); };
+function monoSVG(url, w){
+  const [, txt = '', color] = url.split(':'), c = /^[0-9a-f]{6}$/i.test(color || '') ? color : '3a4256';
+  const luz = [0, 2, 4].reduce((a, i, k) => a + parseInt(c.slice(i, i + 2), 16) * [.299, .587, .114][k], 0);
+  const letras = w < 40 ? '' : `<text x="60" y="61" text-anchor="middle" dominant-baseline="central" font-family="Arial,sans-serif" font-weight="700" font-size="${txt.length > 3 ? 30 : txt.length > 2 ? 38 : 46}" fill="${luz > 150 ? '#11141b' : '#ffffff'}">${esc(txt)}</text>`;
+  return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><circle cx="60" cy="60" r="56" fill="#${c}" stroke="#ffffff" stroke-opacity=".28" stroke-width="5"/>${letras}</svg>`).replace(/'/g, '%27');
+}
 function cdn(url, w, h){
+  if (GENTE) return (url || '').startsWith('mono:') ? monoSVG(url, w) : '';
   const m = url && url.match(/^https:\/\/a\.espncdn\.com(\/i\/.+)$/);
   return m ? `https://a.espncdn.com/combiner/i?img=${m[1]}&w=${w}&h=${h}` : (url || '');
 }
@@ -1569,7 +1629,7 @@ function vista(){
       vacio = `Ya no quedan partidos hoy (son las ${horaAhora()}).${man ? ` Mañana hay ${man}: dale al filtro "Mañana".` : ''}`;
     }
     m.innerHTML = filtroHTML() + como() + alcance + (D.odds_txt ? `<div class="aviso" style="margin-bottom:12px">${esc(D.odds_txt)}</div>` : '')
-      + `<p class="intro"><b>Armados al momento con "probabilidad primero":</b> cada uno es el parlay más probable que todavía paga lo que promete, mezclando deportes y con un partido por pata. Ya no entran volados ni los tipos de apuesta que vienen fríos. Abajo de cada pata está <b>por qué</b> entró; si una no te late, dale <b>×</b> y se rearma sin ella. Los momios con ≈ son aproximados: cámbialos por los de tu casa en "Mi parlay".</p>` +
+      + tardeHTML() + `<p class="intro"><b>Armados al momento con "probabilidad primero":</b> cada uno es el parlay más probable que todavía paga lo que promete, mezclando deportes y con un partido por pata. Ya no entran volados ni los tipos de apuesta que vienen fríos. Abajo de cada pata está <b>por qué</b> entró; si una no te late, dale <b>×</b> y se rearma sin ella. Los momios con ≈ son aproximados: cámbialos por los de tu casa en "Mi parlay".</p>` +
       (PLS.length ? `<div class="lista pls">${PLS.map((pl, k) => {
         const legs = pl.legs.map(i => P[i]).sort((a, b) => J[a.juego].t - J[b.juego].t);
         const d = legs.reduce((a, p) => a * dec(momioSug(p)), 1);
@@ -1911,7 +1971,7 @@ const estrella = (tipo, k) => `<button class="seguir ${sigo(tipo, k) ? 'on' : ''
 const eqLink = (k, txt, s = 16) => EQ[k] ? `<button class="eql" data-eq="${k}" title="Ver perfil">${logo(EQ[k].logo, s)}${esc(txt ?? EQ[k].corto)}</button>` : esc(txt ?? '');
 const jgLink = (k, txt) => JG[k] ? `<button class="eql" data-jg="${k}" title="Ver perfil">${esc(txt ?? JG[k].n)}</button>` : esc(txt ?? '');
 const SEG_FOTO = {nba: 'nba', nfl: 'nfl', nhl: 'nhl', futbol: 'soccer', ncaab: 'mens-college-basketball', ncaaf: 'college-football'};
-const fotoJg = k => { const [tipo, pid] = k.split(':'); return `https://a.espncdn.com/i/headshots/${SEG_FOTO[tipo] || tipo}/players/full/${pid}.png`; };
+const fotoJg = k => { const [tipo, pid] = k.split(':'); if (GENTE) return `mono:${siglas((JG[k] || {}).n)}:${(EQ[(JG[k] || {}).eq] || {}).color || ''}`; return `https://a.espncdn.com/i/headshots/${SEG_FOTO[tipo] || tipo}/players/full/${pid}.png`; };
 const RIV = D.rivales || {};
 const rivNom = (tipo, id, ab) => (RIV[`${tipo}:${id}`] || [])[0] || ab;
 const rivLogo = (tipo, id) => (RIV[`${tipo}:${id}`] || [])[1] || (EQ[`${tipo}:${id}`] || {}).logo || '';
@@ -2409,7 +2469,7 @@ function render(){
   $('#filtros').innerHTML = `<div class="frow deps" role="group" aria-label="Deporte">${deps.map(fichaDep).join('')}</div>`
     + (enTabVivo ? '' : `<div class="frow dias" role="group" aria-label="Día" style="--cols:${dias.length <= 8 ? Math.max(dias.length, 6) : Math.ceil(dias.length / 2)}">${dias.map(fichaDia).join('')}</div>`);
   // casa: botón con ícono que despliega la lista (cambia el Pago Anticipado)
-  $('#casabtn').innerHTML = `${ic('casa')}<span class="tl">${esc(CASA_SEL)}</span>${ic('abajo', 'car')}`;
+  $('#casabtn').innerHTML = `${ic('casa')}<span class="tl">${esc(GENTE && CASA_SEL === 'Sin PA' ? 'Tu casa' : CASA_SEL)}</span>${ic('abajo', 'car')}`;
   $('#casabtn').classList.toggle('on', st.casa);
   $('#casabtn').setAttribute('aria-expanded', st.casa);
   $('#casapop').classList.toggle('on', st.casa);
@@ -2465,8 +2525,14 @@ function render(){
 }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-add],[data-combo],[data-dep],[data-dia],[data-tab],[data-toggle],[data-quitar],[data-cargar],[data-res],[data-borrar],[data-cubrir],[data-excluir],[data-restablecer],[data-fset],[data-fmulti],[data-flimpiar],[data-ejemplo],[data-fabrir],[data-trslug],[data-monto],#copiar,#vaciar,#fab,#hoy,#lometi,#r-ok,#r-no,#filbtn,#completar,#act,#ia-ir,#ia-borrar,#tr-ir,#imagen,#velo,[data-juego],[data-volver],[data-mas],#filbtn2,#casabtn,[data-casa],[data-eq],[data-jg],[data-seguir],[data-liga],#vact');
+  const t = e.target.closest('#copiartarde,[data-add],[data-combo],[data-dep],[data-dia],[data-tab],[data-toggle],[data-quitar],[data-cargar],[data-res],[data-borrar],[data-cubrir],[data-excluir],[data-restablecer],[data-fset],[data-fmulti],[data-flimpiar],[data-ejemplo],[data-fabrir],[data-trslug],[data-monto],#copiar,#vaciar,#fab,#hoy,#lometi,#r-ok,#r-no,#filbtn,#completar,#act,#ia-ir,#ia-borrar,#tr-ir,#imagen,#velo,[data-juego],[data-volver],[data-mas],#filbtn2,#casabtn,[data-casa],[data-eq],[data-jg],[data-seguir],[data-liga],#vact');
   if (!t) return;
+  if (t.id === 'copiartarde') {
+    const legs = parlayTarde(), x = datosTarde(legs);
+    const txt = legs.map((p, i) => `${i + 1}. ${p.buscar} → ${p.t} (${fmtM(p.m)}) · ${horaTarde(p.iso)} ${p.partido}`).join('\n') + `\n${pesos(TARDE.monto)} → ${pesos(x.cobra)} · antes de las ${x.antes}`;
+    navigator.clipboard.writeText(txt).then(() => { t.textContent = '¡Copiada!'; setTimeout(() => t.textContent = 'Copiar lista para buscar', 1500); });
+    return;
+  }
   if (t.id === 'vact') { refrescarVivo(true); return; }
   const aqui = () => ({tab: st.tab, juego: st.juego, eq: st.eq, jg: st.jg});
   if (t.dataset.eq) { PILA.push(aqui()); Object.assign(st, {tab: 'equipos', eq: t.dataset.eq, jg: null, juego: null, mas: false}); render(); scrollTo(0, 0); return; }

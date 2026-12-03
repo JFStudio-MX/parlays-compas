@@ -91,3 +91,141 @@ def publicar(datos, plantilla):
     SALIDA_PUBLICA.parent.mkdir(exist_ok=True)
     SALIDA_PUBLICA.write_text(html, "utf-8")
     return SALIDA_PUBLICA
+
+
+# ---------------------------------------------------------------------------
+# Versión para LA GENTE (carpeta gente/): abierta (sin clave), con aviso de +18, sin fotos ni escudos,
+# sin apuestas y sin el parlay de la tarde. Los datos van comprimidos, no cifrados.
+#   python publicar.py   -> la arma con los datos de PARLAYS.html, sin volver a bajar nada
+SALIDA_GENTE = AQUI / "gente" / "index.html"
+ARCHIVOS_APP = ("apple-touch-icon.png", "icono-192.png", "icono-512.png", "icono-maskable.png", "sw.js")
+
+AVISO_JUEGO = ("Es una herramienta gratis de estadísticas. No es una casa de apuestas, no recibe dinero y nada de lo que "
+               "sale aquí es garantía: casi todos los parlays se pierden. Si apuestas, que sea dinero que no te haga falta. "
+               'Si se te sale de las manos, llama gratis a la Línea de la Vida: <a href="tel:8009112000" '
+               'style="color:#ffc94d;white-space:nowrap">800 911 2000</a> (24 horas).')
+
+PUERTA = """<div id="puerta" style="position:fixed;inset:0;z-index:100;overflow:auto;background:#0b0d12;display:grid;place-items:center;padding:20px;font:15px/1.5 Geist,'Segoe UI',system-ui,-apple-system,Roboto,sans-serif;color:#e9ecf3">
+  <div style="width:min(400px,100%);display:grid;gap:14px;text-align:center">
+    <div style="justify-self:center;width:76px;height:76px;border-radius:50%;border:3px solid #ffc94d;color:#ffc94d;display:grid;place-items:center;font-size:27px;font-weight:800">+18</div>
+    <div style="font-size:23px;font-weight:700">Solo para mayores de edad</div>
+    <div style="color:#aab2c5;font-size:14px">__AVISO__</div>
+    <button id="psi" style="background:#ffc94d;color:#1d1500;border:0;border-radius:12px;padding:13px;font:inherit;font-weight:700;font-size:16px;cursor:pointer">Tengo 18 años o más</button>
+    <button id="pno" style="background:none;color:#aab2c5;border:1px solid #272e40;border-radius:12px;padding:12px;font:inherit;cursor:pointer">Soy menor de edad</button>
+    <div id="perr" role="status" style="color:#ff8a96;font-size:13px;min-height:18px"></div>
+  </div>
+</div>
+<script>
+const CAJA = "__CAJA__";
+async function entrar(){
+  const si = document.getElementById('psi'), err = document.getElementById('perr');
+  si.disabled = true; si.textContent = 'Abriendo…'; err.textContent = '';
+  try {
+    const b = Uint8Array.from(atob(CAJA), c => c.charCodeAt(0));
+    window.__D = JSON.parse(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  } catch (e) {
+    si.disabled = false; si.textContent = 'Tengo 18 años o más';
+    err.textContent = 'No se pudo abrir. Actualiza tu navegador e intenta otra vez.';
+    return;
+  }
+  try { localStorage.setItem('parlays_mayor', '1'); } catch (e) {}
+  document.getElementById('puerta').remove();
+  const s = document.createElement('script');
+  s.textContent = document.getElementById('app').textContent;
+  document.body.appendChild(s);
+}
+document.getElementById('psi').addEventListener('click', entrar);
+document.getElementById('pno').addEventListener('click', () => {
+  document.getElementById('psi').remove(); document.getElementById('pno').remove();
+  document.getElementById('perr').textContent = 'Esta página es solo para mayores de 18 años.';
+});
+let yaDijo = null;
+try { yaDijo = localStorage.getItem('parlays_mayor'); } catch (e) {}
+if (yaDijo) entrar();
+</script>
+"""
+
+PIE = """<footer style="max-width:1320px;margin:-90px auto 0;padding:0 20px calc(160px + env(safe-area-inset-bottom));color:#8a93a8;font-size:12.5px;line-height:1.5"><b style="color:#ffc94d">+18</b> · __AVISO__</footer>
+"""
+
+
+def _siglas(nombre):
+    x = re.split(r"[\s-]+", (nombre or "").strip())
+    return (x[0][:1] + x[-1][:1] if len(x) > 1 else x[0][:3]).upper()
+
+
+def _llave(url):
+    """El mismo escudo viene con varias direcciones (500/, scoreboard/…): deporte + archivo."""
+    m = re.search(r"/teamlogos/([^/]+)/.*?([^/]+?)(?:\.png)?(?:[?&].*)?$", url)
+    return f"{m[1]}/{m[2].lower()}" if m else url
+
+
+def sin_imagenes(datos):
+    """Copia de los datos con cada foto o escudo cambiado por "mono:SIGLAS:color" (la página dibuja un círculo)."""
+    datos = json.loads(json.dumps(datos, ensure_ascii=False))
+    mapa = {}
+    equipos = list(datos["equipos"].values())
+    for j in datos["juegos"] + datos["directo"]["juegos"]:
+        equipos += [j["L"], j["V"]]
+    for e in equipos:
+        url, color = _llave(e.get("logo") or ""), e.get("color") or ""
+        if url and (url not in mapa or not mapa[url].split(":")[2]):
+            txt = _siglas(e.get("nombre")) if "/headshots/" in url else (e.get("abbr") or _siglas(e.get("nombre")))
+            mapa[url] = f"mono:{txt.replace(':', '')}:{color}"
+    juegos = {j["id"]: j for j in datos["juegos"]}
+    for p in datos["picks"].values():
+        if p.get("foto"):
+            eq = (juegos.get(p["juego"]) or {}).get(p.get("lado")) or {}
+            p["foto"] = f"mono:{_siglas(p.get('quien'))}:{eq.get('color') or ''}"
+
+    def cambiar(x, nombre=""):
+        if isinstance(x, dict):
+            return {k: cambiar(v, x.get("nombre") or x.get("corto") or "") for k, v in x.items()}
+        if isinstance(x, list):  # en tablas y rivales el escudo va justo después del nombre
+            return [cambiar(v, x[i - 1] if i and isinstance(x[i - 1], str) else nombre) for i, v in enumerate(x)]
+        if isinstance(x, str) and "espncdn.com" in x:
+            return mapa.get(_llave(x)) or f"mono:{_siglas(nombre).replace(':', '')}:"
+        return x
+    return cambiar(datos)
+
+
+def publicar_gente(datos, plantilla):
+    pub = sin_imagenes(datos)
+    pub["apuestas"], pub["estado_ap"], pub["tarde"] = [], {}, None
+    pub["config"] = {"casa": "Sin PA", "pa": datos["config"]["pa"], "tope": 0, "casas_pa": datos["config"]["casas_pa"],
+                     "odds_api": False, "telegram": False, "publico": True, "gente": True}
+    # en público "seguro" suena a promesa: ese parlay se llama "Más probable" (aquí y en el historial)
+    for x in (pub.get("historial") or {}).get("por_parlay") or []:
+        if x["nombre"] == "Seguro":
+            x["nombre"] = "Más probable"
+    js = json.dumps(pub, ensure_ascii=False)
+    if "espncdn.com" in js:
+        raise SystemExit("Versión para la gente: quedó una imagen de ESPN en los datos.")
+    caja = _b64(gzip.compress(js.encode("utf-8"), 9))
+    puerta = PUERTA.replace("__AVISO__", AVISO_JUEGO).replace("__CAJA__", caja)
+    html, n = re.subn(r"<script>\r?\nconst D = /\*__DATOS__\*/null;",
+                      lambda m: PIE.replace("__AVISO__", AVISO_JUEGO) + puerta
+                      + '<script type="text/plain" id="app">\nconst D = window.__D;', plantilla, count=1)
+    if n != 1:
+        raise SystemExit("No encontré dónde poner los datos en plantilla.html.")
+    html = html.replace("hacer('Seguro',", "hacer('Más probable',").replace("lo más seguro de", "lo más probable de").replace("los compas", "el grupo")
+    html = html.replace("<title>", '<link rel="manifest" href="/manifest.webmanifest">'
+                        '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'
+                        '<link rel="icon" href="/icono-192.png">'
+                        '<meta name="description" content="Herramienta gratis de estadísticas deportivas. Solo mayores de 18 años.">'
+                        "<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');</script><title>", 1)
+    carpeta = SALIDA_GENTE.parent
+    carpeta.mkdir(exist_ok=True)
+    for a in ARCHIVOS_APP:
+        (carpeta / a).write_bytes((AQUI / "publico" / a).read_bytes())
+    man = json.loads((AQUI / "publico" / "manifest.webmanifest").read_text("utf-8"))
+    man["name"] = man["short_name"] = "Parlays"
+    (carpeta / "manifest.webmanifest").write_text(json.dumps(man, ensure_ascii=False, indent=2), "utf-8")
+    SALIDA_GENTE.write_text(html, "utf-8")
+    return SALIDA_GENTE
+
+
+if __name__ == "__main__":
+    ultimo = (AQUI / "PARLAYS.html").read_text("utf-8")
+    d, _ = json.JSONDecoder().raw_decode(ultimo[ultimo.index("const D = ") + len("const D = "):])
+    print(publicar_gente(d, (AQUI / "plantilla.html").read_text("utf-8")))

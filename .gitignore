@@ -3,6 +3,7 @@ datos/
 cache/
 salida/
 PARLAYS.html
+gente/
 __pycache__/
 *.tmp
 *.pyc

@@ -71,3 +71,22 @@ jobs:
           git add -A
           git commit -q -m "Datos $(TZ=America/Mexico_City date '+%d/%m %H:%M')"
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" sitio
+
+      # Versión para la gente (abierta, +18): rama "sitio-gente", para un proyecto de Vercel aparte.
+      # APAGADA hasta crear la variable PUBLICAR_GENTE = si (GitHub → Settings → Variables → Actions).
+      # ignoreCommand: solo construye en producción, así el proyecto de los compas no hace copias de esta rama.
+      - name: Publicar la versión para la gente
+        if: vars.PUBLICAR_GENTE == 'si'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SITIO=$(mktemp -d)
+          cp -r gente "$SITIO"/
+          jq '.outputDirectory = "gente" | .ignoreCommand = "[ \"$VERCEL_ENV\" != production ]"' vercel.json > "$SITIO"/vercel.json
+          cd "$SITIO"
+          git init -q -b sitio-gente
+          git config user.name "parlays-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Datos $(TZ=America/Mexico_City date '+%d/%m %H:%M')"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" sitio-gente

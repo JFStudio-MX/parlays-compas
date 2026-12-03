@@ -189,3 +189,14 @@ Carpetas:
 - `cache/`: partidos guardados para no volver a bajarlos.
 - `datos/`: historial, apuestas y configuración. **No la borres.**
 - `salida/`: copia de cada corrida.
+
+## Parlay de la tarde (3 dic)
+
+Arriba en la pestaña Parlays: $10 para cobrar $2,000 o más, con puros momios negativos y partidos que terminan antes de la NBA. `tarde.py` junta las patas y la página elige la combinación más probable que llega a la meta; se rearma sola cuando empieza un partido. Lo que ESPN no trae (Euroliga) se agrega en `datos/tarde.json`. El bono de Playdoit (25% con 9 patas, 35% con 10 o más) es lo que dio el 2 dic: si cambia, está en `bonoTarde` de la plantilla.
+
+## Versión para la gente (3 dic)
+
+Hay dos versiones para compartir: la de los compas (con clave, igual que siempre) y la de la gente (`gente/index.html`): abierta, con aviso de +18, sin fotos ni escudos (siglas con el color del equipo), sin apuestas, sin el parlay de la tarde y sin nombre de nadie. Arranca sin casa elegida.
+
+- Armarla con lo último que bajaste: `python publicar.py`. Verla: `python -m http.server 8767 --bind 127.0.0.1 -d gente` y abrir http://127.0.0.1:8767
+- Para publicarla: 1) `git push`; 2) variable `PUBLICAR_GENTE` = `si` en GitHub; 3) proyecto nuevo en Vercel con la rama `sitio-gente` como producción y, en Ignored Build Step, solo producción. Para apagarla: borrar la variable y el proyecto.
