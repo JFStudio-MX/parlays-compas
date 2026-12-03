@@ -4,6 +4,7 @@ y lleva tus apuestas (las que registras en la página o que me pasas por el chat
 import json
 from datetime import timedelta
 
+import calibrar
 from nucleo import (DATOS, PA_UMBRAL, a_mx, cargar_partido, casa_cubre, decimal, es_ganador, escribir_json, evaluar_regla,
                     leer_json, media, pago_anticipado)
 
@@ -11,6 +12,7 @@ HIST = DATOS / "historial.json"                # picks recomendados: clave -> re
 SUGERIDOS = DATOS / "parlays_sugeridos.json"   # parlays armados del día: clave -> registro
 APUESTAS = DATOS / "apuestas.json"             # TUS apuestas (las escribe la página o Claude)
 ESTADO_AP = DATOS / "apuestas_estado.json"     # calificación automática de tus apuestas
+VERSION_ARMADOR = 2   # 2 = "probabilidad primero" (2 dic 2026); lo anterior no trae versión
 
 
 def clave(p):
@@ -43,6 +45,10 @@ def guardar(picks_cats, juegos, parlays_hoy, ahora):
                 "est": p["est"], "est0": p.get("est0", p["est"]), "est_pa": (p.get("pa") or {}).get("est"),
                 "momio": p.get("momio"), "m_est": p.get("m_est"), "p_mkt": p.get("p_mkt"),
                 "real": p.get("real"), "regla": p["regla"], "estado": "pendiente",
+                # para que la corrección pueda aprender de más cosas cuando haya suficientes
+                "ras": {"n": p.get("n"), "hits": p.get("hits"), "h5": p.get("h5"), "n5": p.get("n5"),
+                        "lado": p.get("lado"), "exig": p.get("exig"), "alerta": bool(p.get("alerta")),
+                        "pa_extra": (p.get("pa") or {}).get("extra")},
                 "cats": sorted(set(cats) | set((viejo or {}).get("cats", []))),
                 "creado": (viejo or {}).get("creado") or ahora.isoformat()}
     escribir_json(HIST, h)
@@ -60,7 +66,8 @@ def guardar(picks_cats, juegos, parlays_hoy, ahora):
                 continue
         legs = pl["legs_picks"]
         s[k] = {"clave": k, "fecha": hoy, "nombre": pl["nombre"], "legs": [clave(q) for q in legs],
-                "textos": [q["texto"] for q in legs], "dec": pl["dec"], "prob": pl["prob"], "creado": ahora.isoformat()}
+                "textos": [q["texto"] for q in legs], "dec": pl["dec"], "prob": pl["prob"], "creado": ahora.isoformat(),
+                "v": VERSION_ARMADOR}
     escribir_json(SUGERIDOS, s)
 
 
@@ -134,6 +141,17 @@ def calificadas():
     return [r for r in leer_json(HIST, {}).values() if r["estado"] in ("gano", "perdio")]
 
 
+def tasa_cats():
+    """Cuánto ha pegado cada categoría de lo que SÍ se mostró: {"joyita:rol": (calificadas, pegaron)}."""
+    out = {}
+    for r in calificadas():
+        for c in r.get("cats", []):
+            if not c.startswith(("sombra:", "parlay:")):
+                n, g = out.get(c, (0, 0))
+                out[c] = (n + 1, g + (r["estado"] == "gano"))
+    return out
+
+
 def factor_pa():
     """Cuánto del Pago Anticipado que suma la app de verdad se cobra: lo que salvó entre lo que decía que
     salvaría (con un 'prior' de 3 salvadas para no brincar con pocos datos)."""
@@ -174,7 +192,7 @@ NOMBRES_CAT = {"candado": "Candados", "joyita:valor": "Joyitas · valor", "joyit
                "joyita:matchup": "Joyitas · matchup", "combinada": "Combinadas",
                "casi_candado": "Casi candados", "joyita:mercado": "Joyitas · vs mercado estimado",
                "joyita:partido": "Joyitas · la mejor del partido", "joyita:arbitro": "Joyitas · árbitro",
-               "pool": "Patas de parlay"}
+               "pool": "Patas de parlay", "derecha": "Derechas (ganador con valor)"}
 
 
 def resumen(usar_pa=True):
@@ -230,17 +248,25 @@ def resumen(usar_pa=True):
         else:
             fin = "pendiente"
         pls.append({"fecha": x["fecha"], "nombre": x["nombre"], "dec": x["dec"], "prob": x["prob"],
-                    "textos": x["textos"], "legs": es, "estado": fin})
+                    "textos": x["textos"], "legs": es, "estado": fin, "v": x.get("v", 1)})
     hechos = [p for p in pls if p["estado"] != "pendiente"]
     por_pl = {}
     for p in hechos:
-        g = por_pl.setdefault(p["nombre"], {"n": 0, "g": 0, "neto": 0.0})
+        # los armados con la regla nueva se cuentan aparte de los de antes
+        g = por_pl.setdefault((p["nombre"], p["v"]), {"n": 0, "g": 0, "neto": 0.0, "patas": 0, "patas_g": 0})
         g["n"] += 1
+        g["patas"] += len(p["legs"])
+        g["patas_g"] += sum(e in ("gano", "gano_pa") for e in p["legs"])
         if p["estado"] == "gano":
             g["g"] += 1
             g["neto"] += 100 * (p["dec"] - 1)
         else:
             g["neto"] -= 100
+    # por tipo de apuesta (deporte + mercado): qué ha pegado y qué no
+    por_mer = {}
+    for r in cal:
+        por_mer.setdefault(calibrar.mercado(r["regla"], r["deporte"]), []).append(r)
+    por_mercado = [{"k": k, **_grupo(rs)} for k, rs in sorted(por_mer.items(), key=lambda kv: -len(kv[1])) if len(rs) >= 15]
     recientes = sorted([r for r in h.values() if r["estado"] in ("gano", "perdio", "anulada") and visible(r)],
                        key=lambda r: r["fecha"], reverse=True)[:80]
     return {
@@ -255,7 +281,8 @@ def resumen(usar_pa=True):
         "calib": calib,
         "pa": {"ganadores": len(ml), "salvadas": salvadas},
         "parlays": pls[:40],
-        "por_parlay": [{"nombre": k, **v} for k, v in por_pl.items()],
+        "por_parlay": [{"nombre": k, "v": v_, **v} for (k, v_), v in sorted(por_pl.items(), key=lambda kv: -kv[0][1])],
+        "por_mercado": por_mercado,
         "pendientes": sum(1 for r in h.values() if r["estado"] == "pendiente"),
         "recientes": [{"texto": r["texto"], "partido": r["partido"], "fecha": r["fecha"], "estado": r["estado"],
                        "valor": r.get("valor"), "est": r["est"], "momio": r.get("momio"), "pa": r.get("pa"),

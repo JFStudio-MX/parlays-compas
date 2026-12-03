@@ -429,6 +429,16 @@ header{background:linear-gradient(180deg,rgba(11,13,18,.96),rgba(11,13,18,.88))}
 .pl .res b{display:block;font-size:20px;color:var(--tx);font-variant-numeric:tabular-nums}
 .pl .btn{flex:none;margin-top:auto}
 .lista.pls{align-items:start}
+.pl .recpl{font-size:12px;color:var(--mu);margin:5px 0 0}.pl .recpl b{color:var(--ok)}
+.pl.ders{max-width:860px}
+.lgi.der{padding-bottom:10px;border-bottom:1px solid rgba(39,46,64,.6)}
+.lgi.der:last-child{border-bottom:0;padding-bottom:0}
+.lgi.der .add{margin-left:0;align-self:center}
+.lgi.der .pq b{color:var(--tx)}
+.lgi.der .t .tag{white-space:nowrap;font-weight:600}
+.tag.ok{color:var(--ok);background:var(--okb)}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:980px}
+@media (max-width:720px){.dos{grid-template-columns:1fr}}
 /* partidos */
 .juego{background:var(--s1);border:1px solid var(--bd);border-radius:14px;margin-bottom:10px;overflow:hidden}
 .jh{display:flex;align-items:center;gap:12px;padding:12px 14px;cursor:pointer;flex-wrap:wrap}
@@ -912,68 +922,164 @@ function ordenar(ps){
 }
 
 // ---------- parlays armados al momento, solo con partidos que no han empezado (y los filtros puestos)
-let PLS = [];
-const rDe = p => Math.log(dec(momioSug(p))) / -Math.log(Math.min(estDe(p), .99)) * (p.real ? 1 : .9);
+// "Probabilidad primero" (igual que mercados.armar_parlays en Python: si cambias uno, cambia el otro).
+// Cada parlay es el MÁS probable que todavía paga lo que promete. Antes se elegía "la pata que más paga por el
+// riesgo que agrega" y, con la comisión de la casa, esa cuenta siempre prefería los volados de 50–60%.
+let PLS = [], PLS_LLAVE = null;
+const MAX_SOBRE_CASA = .03, PEN_DEPORTE = .03, PEN_DIA = .012;
+// con la que se ESCOGE una pata: a la historia no se le cree más de 3 puntos sobre la casa; el Pago Anticipado sí suma
+const probPata = p => {
+  let e = p.est;
+  if (p.p_mkt) e = Math.min(e, p.p_mkt + MAX_SOBRE_CASA);
+  if (p.pa && paActivo(p.deporte)) e += p.pa.extra;
+  return Math.min(e, .99);
+};
 function poolParlays(){ return D.pool.map(i => P[i]).filter(p => p && !EXCL.has(p.id) && pasaFiltro(p)); }
+const pagoPatas = legs => legs.reduce((a, p) => a * dec(momioSug(p)), 1);
+// de cada partido solo sirven las patas que no tienen otra más probable Y mejor pagada (ahorra casi todo el trabajo)
+// penDia: con varios días a la vista, cada día de espera "cuesta" ~1 punto (para que no salga un parlay que se
+// define en una semana por una pata apenas mejor). Python arma solo los de hoy, así que allá no hace falta.
+function prepararPatas(base, estMin, rango, penDia = 0){
+  const porJuego = {}, ya = Date.now();
+  for (const p of base){
+    if (estDe(p) < estMin) continue;
+    const m = momioSug(p);
+    if (rango && (m < rango[0] || m > rango[1])) continue;
+    const espera = penDia ? penDia * Math.max(0, (J[p.juego].t - ya) / 864e5) : 0;
+    (porJuego[p.juego] = porJuego[p.juego] || []).push([p, Math.log(probPata(p)) - espera, Math.log(dec(m))]);
+  }
+  const datos = [];
+  for (const xs of Object.values(porJuego)){
+    xs.sort((x, y) => y[2] - x[2] || y[1] - x[1]);
+    let tope = -Infinity;
+    for (const x of xs) if (x[1] > tope){ datos.push(x); tope = x[1]; }
+  }
+  return datos;
+}
+// n patas (una por partido y por equipo, máx. maxLiga por liga) con la MAYOR probabilidad que todavía pague el objetivo
+function exactaPatas(datos, n, objetivo, maxLiga = 5, penDep = 0){
+  const elegir = lam => {
+    const mejor = {};
+    for (const [p, lp, ld] of datos){ const s = lp + lam * ld; if (!mejor[p.juego] || s > mejor[p.juego][0]) mejor[p.juego] = [s, p, ld]; }
+    const resto = Object.values(mejor).sort((x, y) => y[0] - x[0]);
+    const legs = [], ligas = {}, deps = {}, usados = new Set(); let suma = 0;
+    while (resto.length && legs.length < n){
+      let k = 0, v = null;  // la mejor, descontando lo repetido de su deporte (para mezclar)
+      for (let i = 0; i < resto.length; i++){
+        const sc = resto[i][0];
+        if (v !== null && sc <= v) break;
+        const w = sc - penDep * (deps[resto[i][1].deporte] || 0);
+        if (v === null || w > v){ k = i; v = w; }
+      }
+      const [, p, ld] = resto.splice(k, 1)[0];
+      const g = J[p.juego];
+      if ((ligas[p.liga] || 0) >= maxLiga || usados.has(g.L.id) || usados.has(g.V.id)) continue;
+      usados.add(g.L.id); usados.add(g.V.id);
+      legs.push(p); ligas[p.liga] = (ligas[p.liga] || 0) + 1; deps[p.deporte] = (deps[p.deporte] || 0) + 1; suma += ld;
+    }
+    return [legs, suma];
+  };
+  const meta = Math.log(objetivo);
+  let [legs, suma] = elegir(0);
+  if (suma >= meta) return legs;  // las n más probables ya pagan el objetivo
+  [legs, suma] = elegir(4);
+  if (suma < meta) return legs;
+  let lo = 0, hi = 4;
+  for (let i = 0; i < 24; i++){ const mid = (lo + hi) / 2, [l2, s2] = elegir(mid); if (s2 >= meta){ hi = mid; legs = l2; } else lo = mid; }
+  return legs;
+}
+// el más probable que paga el objetivo: prueba con 2, 3… patas; si con ninguno alcanza, el que más se acerca
+function masProbable(datos, objetivo, maxLegs, minLegs = 2, maxLiga = 2){
+  let mejor = null, mp = -1, cerca = null, mc = 0;
+  for (let n = minLegs; n <= maxLegs; n++){
+    const legs = exactaPatas(datos, n, objetivo, maxLiga, PEN_DEPORTE);
+    if (legs.length < n) break;
+    const d = pagoPatas(legs);
+    if (d >= objetivo){ const pr = legs.reduce((a, p) => a * probPata(p), 1); if (pr > mp){ mejor = legs; mp = pr; } }
+    else if (d > mc){ cerca = legs; mc = d; }
+  }
+  return mejor || cerca || [];
+}
 function construirParlays(){
   const pool = poolParlays();
-  pool.forEach(p => { p._r = rDe(p); });
-  // exacto: n patas (una por partido y por equipo, máx. 5 por liga) con la MAYOR probabilidad que todavía pague el objetivo
-  const exacta = (n, objetivo, estMin, rango) => {
-    const datos = pool.filter(p => estDe(p) >= estMin && (!rango || (momioSug(p) >= rango[0] && momioSug(p) <= rango[1])))
-      .map(p => [p, Math.log(Math.min(estDe(p), .99)), Math.log(dec(momioSug(p)))]);
-    const elegir = lam => {
-      const mejor = {};
-      for (const [p, lp, ld] of datos){ const s = lp + lam * ld; if (!mejor[p.juego] || s > mejor[p.juego][0]) mejor[p.juego] = [s, p, ld]; }
-      const legs = [], ligas = {}, usados = new Set(); let suma = 0;
-      for (const [, p, ld] of Object.values(mejor).sort((a, b) => b[0] - a[0])){
-        const g = J[p.juego];
-        if ((ligas[p.liga] || 0) >= 5 || usados.has(g.L.id) || usados.has(g.V.id)) continue;
-        usados.add(g.L.id); usados.add(g.V.id);
-        legs.push(p); ligas[p.liga] = (ligas[p.liga] || 0) + 1; suma += ld;
-        if (legs.length === n) break;
-      }
-      return [legs, suma];
-    };
-    const meta = Math.log(objetivo);
-    let lo = 0, hi = 4, [legs, suma] = elegir(hi);
-    if (suma < meta) return legs;
-    for (let i = 0; i < 40; i++){ const mid = (lo + hi) / 2, [l2, s2] = elegir(mid); if (s2 >= meta){ hi = mid; legs = l2; } else lo = mid; }
-    return legs;
-  };
-  // una por una, la pata que más paga por el riesgo que agrega; una por partido; mezclando deportes
-  const hacer = (nombre, desc, objetivo, maxLegs, estMin, rango, opt = {}) => {
-    if (opt.exacto){
-      const legs = exacta(maxLegs, objetivo, estMin, rango);
-      const d = legs.reduce((a, p) => a * dec(momioSug(p)), 1);
-      if (legs.length < maxLegs * .6 || d < objetivo * .5) return null;
-      return {nombre, desc, legs: legs.map(p => p.id), monto: opt.monto};
+  const joyas = D.joyitas.map(i => P[i]).filter(p => p && !p.joya_fria && !EXCL.has(p.id) && pasaFiltro(p));  // sin los tipos que no han pegado
+  // se rearman solo si cambió algo de lo que dependen (día, deporte, filtros, patas quitadas, casa, partidos que ya empezaron)
+  const llave = [st.dep, st.dia, CASA_SEL, pool.length, joyas.length, [...EXCL].join(','), JSON.stringify(FILT)].join('|');
+  if (llave === PLS_LLAVE) return PLS;
+  PLS_LLAVE = llave;
+  const hacer = (nombre, desc, modo, objetivo, maxLegs, estMin, rango, opt = {}) => {
+    let legs;
+    if (modo === 'exacto'){
+      legs = exactaPatas(prepararPatas(pool, estMin, rango), maxLegs, objetivo);
+      if (legs.length < maxLegs * .6 || pagoPatas(legs) < objetivo * .5) return null;
+    } else {
+      const base = modo === 'joyitas' ? joyas : modo === 'candados' ? pool.filter(p => p.candado === true) : pool;
+      legs = masProbable(prepararPatas(base, estMin, rango, PEN_DIA), objetivo, maxLegs);
+      if (legs.length < 2 || pagoPatas(legs) < objetivo * .6) return null;
     }
-    const legs = [], juegos = new Set(), cuenta = {};
-    let d = 1;
-    while (legs.length < maxLegs && d < objetivo){
-      let mejor = null, mv = -Infinity;
-      for (const p of pool){
-        if (juegos.has(p.juego) || estDe(p) < estMin) continue;
-        if (rango){ const m = momioSug(p); if (m < rango[0] || m > rango[1]) continue; }
-        const v = p._r - .15 * (cuenta[p.deporte] || 0);
-        if (v > mv){ mv = v; mejor = p; }
-      }
-      if (!mejor) break;
-      legs.push(mejor); juegos.add(mejor.juego);
-      cuenta[mejor.deporte] = (cuenta[mejor.deporte] || 0) + 1;
-      d *= dec(momioSug(mejor));
-    }
-    if (legs.length < 2 || (objetivo < 999 && d < objetivo * .6)) return null;
-    return {nombre, desc, legs: legs.map(p => p.id), monto: opt.monto};
+    return {nombre, desc, modo, legs: legs.map(p => p.id), monto: opt.monto};
   };
-  return [
-    hacer('Lotería', '$10 que hagan $20,000 o más: 18 partidos de varias ligas y días (un partido por equipo), cada pata entre -400 y +250. Casi nunca pega: es para soñar con poquito.', 2000, 18, .5, [-400, 250], {exacto: true, monto: 10}),
-    hacer('Escalera de candados', 'Puros favoritos tipo -180 a -350: solos pagan poco, juntos sí. Revisa en tu casa los momios con ≈.', 9999, 10, .66, [-350, -180]),
-    hacer('Corto', 'Busca +160 o más con las patas más seguras que todavía pagan algo.', 2.6, 4, .65),
-    hacer('Mediano', 'Busca +500 o más: equilibrio entre pago y probabilidad.', 6, 6, .6),
-    hacer('Bombazo', 'Busca +2000 o más: pegar algo grande con poco. Pega pocas veces, apuesta poquito.', 21, 10, .5),
+  PLS = [
+    hacer('Seguro', 'El que más pega: las 2 o 3 patas más probables que juntas pagan parejo (+100) o más.', 'prob', 2, 3, .72, [-350, 400]),
+    hacer('Corto', 'Busca +200 o más con patas de 7 de cada 10 para arriba.', 'prob', 3, 4, .68, [-350, 400]),
+    hacer('Mediano', 'Busca +500 o más: equilibrio entre pago y probabilidad.', 'prob', 6, 6, .64, [-350, 400]),
+    hacer('Bombazo', 'Busca +2000 o más: pegar algo grande con poco. Pega pocas veces, apuesta poquito.', 'prob', 21, 9, .58, [-350, 400]),
+    hacer('Joyitas', 'Puras joyitas (lo que nadie está viendo), las más probables que juntas pagan +250 o más.', 'joyitas', 3.5, 4, .6, null),
+    hacer('Escalera de candados', 'Puros candados de -180 a -350: solos pagan poco, juntos sí (busca +1000). Revisa en tu casa los momios con ≈.', 'candados', 11, 9, .66, [-350, -180]),
+    hacer('Lotería', '$10 que hagan $20,000 o más: 18 partidos de varias ligas y días (un partido por equipo), cada pata entre -400 y +250. Casi nunca pega: es para soñar con poquito.', 'exacto', 2000, 18, .5, [-400, 250], {monto: 10}),
   ].filter(Boolean);
+  return PLS;
+}
+
+// ---------- derechas: una sola apuesta al ganador, donde la casa cobra menos ya contando el Pago Anticipado
+// (igual que mercados.derechas en Python)
+const DERECHA_MOMIO = [-200, 400];
+// a la historia no se le cree nada por encima de la casa: el valor sale solo del Pago Anticipado y del precio
+const probDerecha = p => Math.min(p.est, p.p_mkt) + (p.pa && paActivo(p.deporte) ? p.pa.extra : 0);
+const valorDerecha = p => probDerecha(p) * dec(p.momio) - 1;
+function derechasLista(max = 8, minimo = -.04, maxDep = 4){
+  const mejor = {};
+  for (const p of Object.values(P)){
+    if ((p.fam !== 'ml_L' && p.fam !== 'ml_V') || !p.real || !p.momio || !p.p_mkt || p.directo || p.sesgo_liga || p.frio) continue;
+    if (p.momio < DERECHA_MOMIO[0] || p.momio > DERECHA_MOMIO[1] || !pasaFiltro(p)) continue;
+    const v = valorDerecha(p);
+    if (v >= minimo && (!mejor[p.juego] || v > mejor[p.juego][0])) mejor[p.juego] = [v, p];
+  }
+  const out = [], deps = {};
+  for (const [, p] of Object.values(mejor).sort((x, y) => y[0] - x[0])){
+    if ((deps[p.deporte] || 0) >= maxDep || out.length >= max) continue;
+    out.push(p); deps[p.deporte] = (deps[p.deporte] || 0) + 1;
+  }
+  return out;
+}
+function derechaHTML(p){
+  const j = J[p.juego], v = valorDerecha(p), e = probDerecha(p), en = slip.some(l => l.id === p.id);
+  const conPA = p.pa && paActivo(p.deporte) && p.pa.extra >= .005;
+  const hist = p.n >= 8 ? ` En sus partidos recientes se cumplió ${p.hits}/${p.n}.` : '';
+  return `<div class="lgi der">${avatar(p, 32)}<div style="min-width:0;flex:1"><div class="t">${esc(textoPata(p))} <span class="tag ${v >= 0 ? 'ok' : ''}">${v >= 0 ? 'con valor' : 'casi pareja'} ${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}%</span></div>
+    <div class="m"><span class="cuando">${esc(cuando(j, true))}</span><span class="dep ${p.deporte}">${DEP[p.deporte]}</span>${partidoHTML(j, 13)}${conPA ? '<span class="tag w">PA</span>' : ''}</div>
+    <div class="pq">La casa lo ve en ${pct(p.p_mkt)}${conPA ? `; con el Pago Anticipado de ${esc(CASA_SEL)} sube a <b>${pct(e)}</b>` : ''}. Vale la pena si te pagan <b>${fmtM(amer(1 / e))}</b> o más.${hist}</div></div>
+    <div class="mo">${fmtM(p.momio)}<small>${pct(e)}</small></div>
+    <button class="add ${en ? 'in' : ''}" data-add="${p.id}" title="Agregar a mi parlay">${en ? '✓' : '+'}</button></div>`;
+}
+
+function derechasHTML(){
+  const ds = derechasLista();
+  return `<h2 class="sec">Derechas con valor</h2>
+    <p class="intro"><b>Una sola apuesta al ganador.</b> Contra la casa, la historia de los equipos no ha servido para encontrar valor (lo que marcaba como "valor" pegó menos que lo que decía la casa), así que aquí el valor sale de dos cosas que sí son tuyas: el <b>Pago Anticipado</b> de ${esc(CASA_SEL)} y el <b>precio</b>. Salen los ganadores de -200 a +400 que quedan parejos o a tu favor ya contando el PA. "Vale la pena si te pagan…" es el momio mínimo: si tu casa da eso o más, va.</p>`
+    + (ds.length ? `<div class="pl ders"><div class="legl">${ds.map(derechaHTML).join('')}</div></div>` : `<div class="vacio">Con estos filtros ninguna derecha queda pareja contra la casa.</div>`);
+}
+function pegadoHTML(){
+  const H = D.historial || {}, pm = (H.por_mercado || []).filter(x => x.n >= 25);
+  if (pm.length < 6) return '';
+  const orden = [...pm].sort((a, b) => b.pct - a.pct), k = Math.min(6, Math.floor(orden.length / 2));
+  const fila = x => `<tr><td>${esc(x.nombre)}${x.frio ? ' <span class="tag w">frío</span>' : ''}</td><td class="r">${x.g}/${x.n}</td><td class="r"><b class="${x.pct >= .7 ? 'ok' : x.pct < .6 ? 'no' : ''}">${pct(x.pct)}</b></td></tr>`;
+  const ex = (H.correccion || {}).examen, fr = H.frios || [];
+  return `<h2 class="sec">Qué ha pegado y qué no</h2>
+    <p class="intro">Todo lo que la página ha recomendado, por tipo de apuesta (con 25 o más ya calificadas).${ex ? ` En el examen sin trampa (lo que habría dicho cada día sabiendo solo lo de antes) dijo <b>${pct(ex.est)}</b> y pegó <b>${pct(ex.pct)}</b> en ${ex.n.toLocaleString('es-MX')} apuestas.` : ''}</p>
+    <div class="dos"><table class="t"><tr><th>Lo que más pega</th><th class="r">Pegó</th><th class="r">%</th></tr>${orden.slice(0, k).map(fila).join('')}</table>
+      <table class="t"><tr><th>Lo que menos</th><th class="r">Pegó</th><th class="r">%</th></tr>${orden.slice(-k).reverse().map(fila).join('')}</table></div>
+    ${fr.length ? `<p class="intro" style="margin-top:10px"><b>Fuera de los parlays por ahora</b> (vienen fríos: pegan 8+ puntos menos de lo que dice la página ya corregida): ${fr.map(x => `${esc(x.nombre)} <b class="no">${x.g}/${x.n}</b>`).join(' · ')}. Regresan solos cuando vuelvan a pegar.</p>` : ''}`;
 }
 
 // ---------- por qué cada pata (resumen para estar más seguros)
@@ -1463,7 +1569,7 @@ function vista(){
       vacio = `Ya no quedan partidos hoy (son las ${horaAhora()}).${man ? ` Mañana hay ${man}: dale al filtro "Mañana".` : ''}`;
     }
     m.innerHTML = filtroHTML() + como() + alcance + (D.odds_txt ? `<div class="aviso" style="margin-bottom:12px">${esc(D.odds_txt)}</div>` : '')
-      + `<p class="intro"><b>Armados al momento de abrir la página, mezclando deportes</b> (uno por partido para que no estén amarrados entre sí). Abajo de cada pata está <b>por qué</b> entró. Si una no te late, dale <b>×</b> y el parlay se rearma sin ella. Los momios con ≈ son aproximados: cámbialos por los de tu casa en "Mi parlay".</p>` +
+      + `<p class="intro"><b>Armados al momento con "probabilidad primero":</b> cada uno es el parlay más probable que todavía paga lo que promete, mezclando deportes y con un partido por pata. Ya no entran volados ni los tipos de apuesta que vienen fríos. Abajo de cada pata está <b>por qué</b> entró; si una no te late, dale <b>×</b> y se rearma sin ella. Los momios con ≈ son aproximados: cámbialos por los de tu casa en "Mi parlay".</p>` +
       (PLS.length ? `<div class="lista pls">${PLS.map((pl, k) => {
         const legs = pl.legs.map(i => P[i]).sort((a, b) => J[a.juego].t - J[b.juego].t);
         const d = legs.reduce((a, p) => a * dec(momioSug(p)), 1);
@@ -1473,13 +1579,15 @@ function vista(){
         const reales = legs.filter(p => p.momio != null).length, joyas = legs.filter(p => p.joya).length;
         const deps = [...new Set(legs.map(p => D.deportes[p.deporte]))];
         const resumen = `${legs.length} patas de ${deps.join(', ')}; ${reales} con momio real de la casa${joyas ? `, ${joyas} joyita${joyas > 1 ? 's' : ''}` : ''}. Cada pata pega en promedio ${pct(Math.pow(prob, 1 / legs.length))}. La más floja: <b>${esc(textoPata(floja))}</b> (${pct(estDe(floja))}); si no te convence, quítala con ×.`;
-        return `<div class="pl" style="--i:${k}"><div><h3>${esc(pl.nombre)} · ${legs.length} patas</h3><p class="d">${esc(pl.desc)}</p></div>
+        const rec = ((D.historial || {}).por_parlay || []).find(x => x.nombre === pl.nombre && x.v >= 2);  // solo lo armado con la regla nueva
+        const pega = prob >= .25 ? `${Math.round(prob * 10)} de cada 10` : `1 de cada ${Math.round(1 / prob).toLocaleString('es-MX')}`;
+        return `<div class="pl" style="--i:${k}"><div><h3>${esc(pl.nombre)} · ${legs.length} patas</h3><p class="d">${esc(pl.desc)}</p>${rec ? `<p class="recpl">Desde el ajuste: pegó <b>${rec.g} de ${rec.n}</b> · patas que pegaron <b>${rec.patas_g}/${rec.patas}</b></p>` : ''}</div>
           <div class="define">Empieza <b>${esc(cuando(j0, true))}</b> · se define <b>${esc(cuando(j1, true))}</b> (cobras cuando termina el último)</div>
           <div class="resumen">${resumen}</div>
           <div class="legl">${legs.map(p => legHTML(p, {porque: true, excluir: true})).join('')}</div>
-          <div class="res"><div>Momio<b>${fmtM(amer(d))}</b></div><div>Con ${pesos(pl.monto || apuesta)} cobras<b>${pesos((pl.monto || apuesta) * d)}</b></div><div>Prob. estimada<b>${pct(prob)}</b></div>${prob < .01 ? `<div>Pega<b>1 de ${Math.round(1 / prob).toLocaleString('es-MX')}</b></div>` : ''}</div>
+          <div class="res"><div>Momio<b>${fmtM(amer(d))}</b></div><div>Con ${pesos(pl.monto || apuesta)} cobras<b>${pesos((pl.monto || apuesta) * d)}</b></div><div>Prob. estimada<b>${pct(prob)}</b></div><div>Pega<b>${pega}</b></div></div>
           <button class="btn pri" data-cargar="${k}">Cargar en mi parlay</button></div>`;
-      }).join('')}</div>` : `<div class="vacio">${esc(vacio)}</div>`);
+      }).join('')}</div>` : `<div class="vacio">${esc(vacio)}</div>`) + derechasHTML() + pegadoHTML();
   } else if (st.tab === 'partidos'){
     const jsel = st.juego && J[st.juego];
     if (jsel && jsel.vivo){
@@ -1765,7 +1873,8 @@ function historialHTML(){
   const obs = (H.observacion || []).length ? `<h2 class="sec">Apagadas (en observación)</h2><p class="intro">Joyitas que ya no se muestran porque no pegaban lo que decían. Se siguen calificando: si mejoran, vuelven solas.</p>
     <table class="t"><tr><th>Tipo</th><th class="r">Calificadas</th><th class="r ocm">Pegaron</th><th class="r">Real</th><th class="r">La historia decía</th></tr>${H.observacion.map(x => `<tr><td>${esc(x.cat)}</td><td class="r">${x.n}</td><td class="r ocm">${x.g}</td><td class="r"><b>${pct(x.pct)}</b></td><td class="r">${pct(x.est0)}</td></tr>`).join('')}</table>` : '';
   const pls = (H.parlays || []).map(p => `<div class="al"><span class="ic ${p.estado}">${{gano: '✓', perdio: '✗', pendiente: '·'}[p.estado]}</span><div><b>${esc(p.nombre)}</b> ${fmtM(amer(p.dec))} <small>· ${esc(p.fecha)} · ${p.legs.filter(e => e === 'gano' || e === 'gano_pa').length}/${p.legs.length} patas pegaron</small></div></div>`).join('');
-  const porPl = (H.por_parlay || []).map(x => `<tr><td>${esc(x.nombre)}</td><td class="r">${x.n}</td><td class="r ocm">${x.g}</td><td class="r"><b class="${x.neto >= 0 ? 'ok' : 'no'}">${pesos(x.neto)}</b></td></tr>`).join('');
+  const porPl = (H.por_parlay || []).map(x => `<tr><td>${esc(x.nombre)}${(x.v || 1) < 2 ? ' <small class="mu">· armador anterior</small>' : ''}</td><td class="r">${x.n}</td><td class="r">${x.g}</td><td class="r ocm">${x.patas ? `${x.patas_g}/${x.patas}` : '—'}</td><td class="r"><b class="${x.neto >= 0 ? 'ok' : 'no'}">${pesos(x.neto)}</b></td></tr>`).join('');
+  const porMer = (H.por_mercado || []).map(x => fila(x.nombre + (x.frio ? ' · frío' : ''), x)).join('');
   const rec = (H.recientes || []).map(r => `<div class="al"><span class="ic ${r.estado}">${{gano: '✓', perdio: '✗', anulada: '–'}[r.estado]}</span><div>${esc(r.texto)} <small>· ${esc(r.partido)} · ${fechaCorta(r.fecha)}${r.valor != null ? ' · quedó ' + r.valor : ''} · decía ${pct(r.est)}${r.pa && r.estado === 'perdio' ? ' · con PA sí pagaba' : ''}</small></div></div>`).join('');
   return `<p class="intro"><b>¿Atina la página?</b> Lo que recomendó y cómo terminó. Si "Real" sale parecido a "La página decía", las probabilidades son de fiar. Muestras chicas al principio: dale unas semanas.</p>
     <div class="kpis"><div class="kpi"><small>Calificadas</small><b>${H.total.n}</b></div><div class="kpi"><small>Pegaron</small><b>${pct(H.total.pct)}</b></div><div class="kpi"><small>La página decía</small><b>${pct(H.total.est)}</b></div><div class="kpi"><small>Esperando resultado</small><b>${H.pendientes}</b></div>
@@ -1774,7 +1883,8 @@ function historialHTML(){
     ${corr}${obs}
     <h2 class="sec">Por deporte</h2>${tabla('Deporte', H.por_dep.map(x => fila(D.deportes[x.dep] || x.dep, x)).join(''))}
     <h2 class="sec">Por nivel de confianza</h2><p class="intro">Si las de 80–90% pegan 80–90%, la página está bien calibrada.</p>${tabla('La página decía', H.calib.map(x => fila(x.rango, x)).join(''))}
-    ${porPl ? `<h2 class="sec">Parlays armados</h2><table class="t"><tr><th>Parlay</th><th class="r">Jugados</th><th class="r ocm">Pegaron</th><th class="r">Con $100 a cada uno</th></tr>${porPl}</table><div style="margin-top:10px">${pls}</div>` : ''}
+    ${porMer ? `<h2 class="sec">Por tipo de apuesta</h2><p class="intro">Los marcados como fríos no entran a los parlays armados hasta que vuelvan a pegar.</p>${tabla('Tipo de apuesta', porMer)}` : ''}
+    ${porPl ? `<h2 class="sec">Parlays armados</h2><p class="intro">Desde el 2 dic se arman con "probabilidad primero"; los de antes salen como "armador anterior".</p><table class="t"><tr><th>Parlay</th><th class="r">Jugados</th><th class="r">Pegaron</th><th class="r ocm">Patas que pegaron</th><th class="r">Con $100 a cada uno</th></tr>${porPl}</table><div style="margin-top:10px">${pls}</div>` : ''}
     <h2 class="sec">Últimas calificadas</h2>${rec}`;
 }
 
@@ -2050,28 +2160,19 @@ function agregar(id, quitarSiEsta = true, sinRender = false){
   }
   guardar(); if (!sinRender) render();
 }
-// completa tu parlay con las patas que más pagan por el riesgo hasta llegar a lo que quieres cobrar
+// completa tu parlay con las patas MÁS PROBABLES que alcanzan lo que quieres cobrar (igual que los parlays armados)
 function completar(){
   const meta = parseFloat(String(metaCompletar).replace(/[^\d.]/g, ''));
   if (!meta || !apuesta) { msgCompletar = 'Pon cuánto quieres cobrar.'; render(); return; }
   let d = slip.reduce((a, l) => a * dec(l.momio), 1);
   const objetivo = meta / apuesta;
   if (d >= objetivo) { msgCompletar = `Ya llegas: con ${pesos(apuesta)} cobras ${pesos(apuesta * d)}.`; render(); return; }
-  const juegos = new Set(slip.map(l => l.juego)), cuenta = {};
+  const juegos = new Set(slip.map(l => l.juego));
   const pool = poolParlays().filter(p => !juegos.has(p.juego));
-  let n = 0;
-  while (d < objetivo && n < 15){
-    let mejor = null, mv = -Infinity;
-    for (const p of pool){
-      if (juegos.has(p.juego) || estDe(p) < .55) continue;
-      const v = rDe(p) - .15 * (cuenta[p.deporte] || 0);
-      if (v > mv){ mv = v; mejor = p; }
-    }
-    if (!mejor) break;
-    agregar(mejor.id, false, true); juegos.add(mejor.juego); cuenta[mejor.deporte] = (cuenta[mejor.deporte] || 0) + 1;
-    d *= dec(momioSug(mejor)); n++;
-  }
-  msgCompletar = d >= objetivo ? `Listo: le agregué ${n} pata${n === 1 ? '' : 's'}. Con ${pesos(apuesta)} cobras ${pesos(apuesta * d)}.` : `Solo llegué a ${pesos(apuesta * d)} con las patas que pasan tus filtros.`;
+  const legs = masProbable(prepararPatas(pool, .58, [-350, 400], PEN_DIA), objetivo / d, 14, 1, 3);
+  for (const p of legs){ agregar(p.id, false, true); d *= dec(momioSug(p)); }
+  const n = legs.length;
+  msgCompletar = d >= objetivo ? `Listo: le agregué ${n} pata${n === 1 ? '' : 's'}, las más probables que alcanzan. Con ${pesos(apuesta)} cobras ${pesos(apuesta * d)}.` : `Solo llegué a ${pesos(apuesta * d)} con las patas que pasan tus filtros.`;
   render();
 }
 // ---------- imagen del parlay para WhatsApp (1080 px de ancho: nítida aunque sean 18 patas)
@@ -2210,6 +2311,17 @@ function slipHTML(){
   const repetido = juegos.length !== new Set(juegos).size;
   const n = Math.round(1 / prob);
   const u = slip[slip.length - 1], ju = J[u.juego];
+  // la pata que más lo puede tirar: si una va muy por debajo de las demás, cuánto pagaría y pegaría sin ella
+  let flojaHTML = '';
+  if (slip.length >= 3){
+    const pe = l => P[l.id] ? estDe(P[l.id]) : l.est;
+    const w = slip.reduce((a, l) => pe(l) < pe(a) ? l : a, slip[0]);
+    const pw = pe(w), dSin = d / dec(w.momio), pSin = prob / pw, otras = Math.pow(pSin, 1 / (slip.length - 1));
+    if (pw < .5 || pw < otras - .15){
+      const veces = x => x >= .25 ? `${Math.round(x * 10)} de cada 10` : `1 de cada ${Math.round(1 / x).toLocaleString('es-MX')}`;
+      flojaHTML = `<div class="aviso w">La que más te lo puede tirar: <b>${esc(w.texto)}</b> (${pct(pw)}). Sin ella pagaría ${fmtM(amer(dSin))} (${pesos(apuesta * dSin)}) y pegaría ${veces(pSin)} en vez de ${veces(prob)}.</div>`;
+    }
+  }
   const casaDef = CASAS.includes(CASA_SEL) ? CASA_SEL : 'Otra';
   const form = registrando ? `<div class="form"><b style="font-size:13px">Registrar en Mis apuestas</b>
       <div class="fila"><span>Casa</span><select id="r-casa">${[...CASAS, 'Otra'].map(c => `<option ${c === casaDef ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
@@ -2236,6 +2348,7 @@ function slipHTML(){
       <div class="fila"><span>Prob. estimada${slip.some(l => P[l.id] && P[l.id].pa && paActivo(P[l.id].deporte)) ? ' (con PA)' : ''}</span><b>${pct(prob)} · 1 de cada ${n.toLocaleString('es-MX')}</b></div>
       ${d >= justo ? `<div class="aviso ok">La casa paga más de lo que dice la historia (justo sería ${fmtM(amer(justo))}).</div>`
                    : `<div class="aviso">La casa paga menos de lo que dice la historia (justo sería ${fmtM(amer(justo))}). Normal en parlays largos: cada pata le deja margen a la casa.</div>`}
+      ${flojaHTML}
       ${repetido ? `<div class="aviso w">Tienes dos patas del mismo partido: van amarradas y algunas casas solo las dejan juntar en "Crea tu apuesta".</div>` : ''}
       <div class="fila"><span>Completar hasta cobrar</span><input id="meta" value="${esc(metaCompletar)}" placeholder="$1,000" inputmode="numeric"></div>
       <button class="btn" id="completar">Completar mi parlay</button>${msgCompletar ? `<div class="aviso">${esc(msgCompletar)}</div>` : ''}

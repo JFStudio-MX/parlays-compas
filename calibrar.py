@@ -19,15 +19,20 @@ Los efectos de grupo se encogen hacia 0 (ridge): un grupo con pocas apuestas cas
 Se vuelve a ajustar en cada corrida con todo el historial; lo reciente pesa más.
 Solo stdlib (en esta compu no hay pip)."""
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 
 MIN_CALIFICADAS = 300   # con menos, no se corrige nada
 RIDGE = 8.0             # cuánto se encoge cada grupo hacia 0 (como ~40 apuestas de "prior")
 RIDGE_CASA = 10.0       # qué tanto cuesta alejarse de la casa (h_w)
-RIDGE_SESGO = 4.0       # sesgo general contra la casa (h_a)
-RIDGE_H = 30.0          # grupos contra la casa: alejarse de ella por deporte o tipo pide mucha evidencia
+# Contra la casa todo se encoge MUCHO (dic 2): el historial solo trae apuestas que la app escogió porque la
+# historia le ganaba a la casa, y con eso el ajuste le restaba ~5 puntos a CUALQUIER ganador (a uno de +200
+# que la casa ve en 32% le ponía 26%). En la prueba hacia adelante la casa sola atina igual o mejor.
+RIDGE_SESGO = 300.0     # sesgo general contra la casa (h_a)
+RIDGE_H = 300.0         # grupos contra la casa: alejarse de ella por deporte o tipo pide muchísima evidencia
 VIDA_MEDIA = 30         # días: lo de hace un mes pesa la mitad
 VIG_REAL = 1.045        # lo que trae de más la probabilidad de un momio real de un solo lado
+TOPE_EQUIPO = 0.87      # apuestas de equipo sin momio real: lo que salía en 90%+ pegó 82% (prueba hacia adelante)
+TOPE = 0.95
 BINARIAS = {"gol", "td", "tar", "pto", "ptd"}
 PRIORIDAD = ("candado", "casi_candado")
 
@@ -193,7 +198,8 @@ class Calibrador:
             return est0
         x, o = _rasgos(est0, p["deporte"], p["regla"], p.get("real"), p["clase"], cat, casa(p))
         z = o + sum(self.beta.get(k, 0.0) * v for k, v in x.items())
-        return round(min(0.97, max(0.03, _sig(z))), 3)
+        tope = TOPE_EQUIPO if p["clase"] == "equipo" and not p.get("real") else TOPE
+        return round(min(tope, max(0.03, _sig(z))), 3)
 
     def efectos(self, prefijo, minimo=0.15):
         """Los grupos que más mueven (en logit), para mostrarlos: el de la regresión sin casa si existe,
@@ -204,3 +210,52 @@ class Calibrador:
                 if k.startswith(pre):
                     tot[k[len(pre):]] = v
         return sorted(((k, round(v, 2)) for k, v in tot.items() if abs(v) >= minimo), key=lambda kv: kv[1])
+
+
+# --------------------------------------------------------------------------- examen sin trampa
+
+def prueba_adelante(registros, dias=21):
+    """Para cada uno de los últimos días: se ajusta SOLO con lo de antes de ese día y se predice ese día.
+    Así se ve qué tan atinada sale la probabilidad corregida con apuestas que el ajuste no había visto.
+    -> [(registro, probabilidad que habría dicho)]"""
+    cal = []
+    for r in registros:
+        f = _fecha(r.get("fecha"))
+        if f and r.get("estado") in ("gano", "perdio") and r.get("regla") and r.get("est0", r.get("est")) is not None:
+            cal.append((r, f.astimezone(timezone.utc)))
+    por_dia = {}
+    for r, f in cal:
+        por_dia.setdefault(f.date(), []).append(r)
+    out = []
+    for d in sorted(por_dia)[-dias:]:
+        antes = [r for r, f in cal if f.date() < d]
+        if len(antes) < MIN_CALIFICADAS:
+            continue
+        c = Calibrador(antes, datetime(d.year, d.month, d.day, tzinfo=timezone.utc))
+        for r in por_dia[d]:
+            p = dict(r)
+            p.setdefault("est0", r["est"])
+            out.append((r, c.prob(p, categoria(r.get("cats")))))
+    return out
+
+
+def frios(examen, n_min=20, z_max=-2.0, dif_max=-0.08):
+    """Deportes y tipos de apuesta donde la app se sigue pasando aun ya corregida (en el examen pegaron
+    8+ puntos menos de lo que dijo, con una diferencia que ya no es pura suerte). No entran a los parlays.
+    -> {"mer:futbol:cor": {n, g, pct, est}, "dep:ncaaf": {...}}"""
+    g = {}
+    for r, p in examen:
+        y = 1.0 if r["estado"] == "gano" else 0.0
+        for k in ("dep:" + r["deporte"], "mer:" + mercado(r["regla"], r["deporte"])):
+            a = g.setdefault(k, [0, 0.0, 0.0, 0.0])
+            a[0] += 1
+            a[1] += y
+            a[2] += p
+            a[3] += p * (1 - p)
+    out = {}
+    for k, (n, y, e, v) in g.items():
+        if n < n_min or v <= 0:
+            continue
+        if (y - e) / math.sqrt(v) <= z_max and (y - e) / n <= dif_max:
+            out[k] = {"n": n, "g": int(y), "pct": round(y / n, 3), "est": round(e / n, 3)}
+    return out

@@ -4,6 +4,7 @@ y el armador de parlays."""
 import math
 import statistics
 
+import calibrar
 from nucleo import (BASE, PA_UMBRAL, decimal, est_de, evaluar_regla, media, momio_pata, momio_prob,
                     sin_vig)
 
@@ -20,7 +21,13 @@ def nuevo_pick(**kw):
 
 # Corrección con el historial (calibrar.Calibrador). parlays.py la pone; sin ella todo queda como antes.
 CAL = None
+FRIOS = {}  # calibrar.frios(): deportes y tipos de apuesta que no entran a los parlays (parlays.py lo pone)
+# Pago Anticipado: cada cuánto un equipo llega a la ventaja y NO gana. Medido el 2 dic 2026 en los 4,111
+# partidos guardados (cache/partidos): fútbol 129 de 5,410 · NHL 8 de 438 · NFL/NCAA 9 de 1,072 · NBA 8 de 1,128.
+PA_BASE = {"futbol": 0.024, "nhl": 0.018, "nfl": 0.008, "nba": 0.007}
+PA_PRIOR = 400  # la tasa medida pesa como 400 partidos: los 20 del equipo casi no la mueven
 JOYA_EST_MIN = 0.60     # joyitas de jugador: con la probabilidad ya corregida
+JOYA_FRIA = (20, 0.55)  # un tipo de joyita con 20+ calificadas que pegó menos de 55% no entra al parlay de Joyitas
 TIPICA_EST_MIN = 0.58   # línea típica (pagan ~-110): tiene que pegar más que eso
 
 
@@ -143,7 +150,11 @@ def pago_anticipado_pick(p, j, hL, hV):
     if n < 8:
         return None
     hits_pa, hits = sum(a) + sum(b), sum(a0) + sum(b0)
-    extra = max(0.0, (hits_pa - hits) / n) * 0.85  # lo que suma el PA según su historia
+    # Lo que suma el PA. Antes salía solo de los ~20 partidos del equipo y del rival (3 de 20 = +12 puntos):
+    # casi pura suerte. Ahora parte de la tasa medida (PA_BASE) y esos 20 partidos la mueven poco.
+    # A un equipo muy abajo en los momios le toca menos: para cobrar el PA primero tiene que irse arriba.
+    tasa = (hits_pa - hits + PA_PRIOR * PA_BASE.get(j["tipo"], 0.01)) / (n + PA_PRIOR)
+    extra = max(0.0, tasa) * min(1.0, (p.get("p_mkt") or p["est"]) / 0.4)
     return {"est": round(min(0.99, p["est"] + extra), 3), "hits": hits_pa, "n": n, "umbral": thr,
             "extra": round(extra, 3)}
 
@@ -728,16 +739,25 @@ def r_txt(p):
     return f"{p['hits'] / p['n'] * 100:.0f}%"
 
 
+def es_frio(p):
+    """Su deporte o su tipo de apuesta salió frío en el examen (calibrar.frios): no entra a los parlays."""
+    if not FRIOS or not p.get("regla"):
+        return False
+    return "dep:" + p["deporte"] in FRIOS or "mer:" + calibrar.mercado(p["regla"], p["deporte"]) in FRIOS
+
+
 def pool_parlays(todos):
     """Patas candidatas para los parlays armados (en la página se arman al abrirla).
     - De equipo: solo con momio real de la casa (pago exacto).
     - De jugador: se cumplieron 80%+ (momio aproximado ≈ o real si hay clave de The Odds API);
-      la mejor línea por jugador y stat, y un escalón más fácil para la escalera."""
-    equipo = [p for p in todos if p["clase"] == "equipo" and p["n"] >= 12
+      la mejor línea por jugador y stat, y un escalón más fácil para la escalera.
+    - Nada de los deportes o tipos de apuesta fríos (es_frio)."""
+    equipo = [p for p in todos if p["clase"] == "equipo" and p["n"] >= 12 and not es_frio(p)
               and ((p["real"] and p["momio"]) or (p["fam"] in ("spa_L", "spa_V") and p["hits"] / p["n"] >= 0.7)
                    or (p.get("mkt_est") and p["hits"] / p["n"] >= 0.7)
                    or (p["deporte"] == "ufc" and p["hits"] / p["n"] >= 0.7))]
-    cond = lambda p: p["n"] >= 7 and not p.get("alerta") and p["hits"] / p["n"] >= 0.8 and not linea_sin_mercado(p)
+    cond = lambda p: (p["n"] >= 7 and not p.get("alerta") and p["hits"] / p["n"] >= 0.8 and not linea_sin_mercado(p)
+                      and not es_frio(p))
     jug = mejor_por_familia([p for p in todos if p["clase"] == "jugador" and not p.get("joya")], cond)
     fam = {(p["juego"], p["fam"]): p["orden"] for p in jug}
     extra = [p for p in todos if p["clase"] == "jugador" and not p.get("joya") and cond(p)
@@ -745,23 +765,45 @@ def pool_parlays(todos):
     return equipo + jug + mejor_por_familia(extra, lambda p: True)
 
 
-# nombre, descripción, pago objetivo (decimal), patas máx., prob. mínima por pata, rango de momio, exacto
+# ---- parlays armados (dic 2: "probabilidad primero")
+# Antes se elegía una por una "la pata que más paga por el riesgo que agrega" (ln momio / -ln probabilidad).
+# Con la comisión de la casa esa cuenta SIEMPRE prefiere los volados: una pata de 50% salía mejor que una de 85%.
+# Resultado: parlays llenos de patas de 50–60% que pegaban menos de la mitad. Ahora cada parlay es
+# "el MÁS probable que todavía paga lo que promete", con un mínimo de probabilidad por pata.
+# nombre, descripción, modo, pago objetivo (decimal), patas máx., prob. mínima por pata, rango de momio por pata
 PLANTILLAS = [
-    ("Lotería", "$10 que hagan $20,000 o más: 18 partidos de varias ligas y días.", 2000.0, 18, 0.5, (-400, 250), True),
-    ("Escalera de candados", "Puros favoritos tipo -180 a -350: solos pagan poco, juntos sí. "
-     "Revisa en tu casa los momios con ≈.", 9999, 10, 0.66, (-350, -180), False),
-    ("Corto", "Busca +160 o más con las patas más seguras que todavía pagan algo.", 2.6, 4, 0.65, None, False),
-    ("Mediano", "Busca +500 o más: equilibrio entre pago y probabilidad.", 6.0, 6, 0.6, None, False),
-    ("Bombazo", "Busca +2000 o más: pegar algo grande con poco. Pega pocas veces, apuesta poquito.", 21.0, 10, 0.5, None, False),
+    ("Seguro", "El que más pega: las 2 o 3 patas más probables que juntas pagan parejo (+100) o más.",
+     "prob", 2.0, 3, 0.72, (-350, 400)),
+    ("Corto", "Busca +200 o más con patas de 7 de cada 10 para arriba.", "prob", 3.0, 4, 0.68, (-350, 400)),
+    ("Mediano", "Busca +500 o más: equilibrio entre pago y probabilidad.", "prob", 6.0, 6, 0.64, (-350, 400)),
+    ("Bombazo", "Busca +2000 o más: pegar algo grande con poco. Pega pocas veces, apuesta poquito.",
+     "prob", 21.0, 9, 0.58, (-350, 400)),
+    ("Joyitas", "Puras joyitas (lo que nadie está viendo), las más probables que juntas pagan +250 o más.",
+     "joyitas", 3.5, 4, 0.60, None),
+    ("Escalera de candados", "Puros candados de -180 a -350: solos pagan poco, juntos sí (busca +1000). "
+     "Revisa en tu casa los momios con ≈.", "candados", 11.0, 9, 0.66, (-350, -180)),
+    ("Lotería", "$10 que hagan $20,000 o más: 18 partidos de varias ligas y días.", "exacto", 2000.0, 18, 0.5, (-400, 250)),
 ]
+MAX_SOBRE_CASA = 0.03   # al escoger patas, a la historia no se le cree más que esto por encima de la casa
+PEN_DEPORTE = 0.03      # mezclar deportes: cada pata repetida del mismo deporte "cuesta" ~3 puntos
 
 
-def seleccion_exacta(pool, n, objetivo, est_min, usar_pa=True, max_liga=5, equipos=None, rango=None):
+def prob_pata(p, usar_pa=True):
+    """Probabilidad con la que se ESCOGE una pata. Donde hay momio de la casa (real o ≈) no se le cree a la
+    historia más de 3 puntos sobre la casa: escoger 'la que más ventaja tiene' es escoger donde más se equivoca
+    la historia. El Pago Anticipado sí suma (eso lo paga la casa)."""
+    e = p["est"]
+    if p.get("p_mkt"):
+        e = min(e, p["p_mkt"] + MAX_SOBRE_CASA)
+    return min(con_pa(p, e, usar_pa), 0.99)
+
+
+def seleccion_exacta(pool, n, objetivo, est_min, usar_pa=True, max_liga=5, equipos=None, rango=None, pen_dep=0.0):
     """n patas (una por partido y por equipo, máx. max_liga por liga) con la MAYOR probabilidad posible
     que todavía paguen al menos 'objetivo'. Maximiza sum(ln prob) con sum(ln momio) >= ln objetivo
     buscando el peso lam que equilibra las dos cosas."""
     equipos = equipos or {}
-    datos = [(p, math.log(min(est_de(p, usar_pa), 0.99)), math.log(decimal(momio_pata(p, usar_pa))))
+    datos = [(p, math.log(prob_pata(p, usar_pa)), math.log(decimal(momio_pata(p, usar_pa))))
              for p in pool if est_de(p, usar_pa) >= est_min
              and (not rango or rango[0] <= momio_pata(p, usar_pa) <= rango[1])]
 
@@ -771,21 +813,32 @@ def seleccion_exacta(pool, n, objetivo, est_min, usar_pa=True, max_liga=5, equip
             s = lp + lam * ld
             if p["juego"] not in mejor or s > mejor[p["juego"]][0]:
                 mejor[p["juego"]] = (s, p, ld)
-        legs, ligas, suma, usados = [], {}, 0.0, set()
-        for s, p, ld in sorted(mejor.values(), key=lambda x: -x[0]):
+        resto = sorted(mejor.values(), key=lambda x: -x[0])
+        legs, ligas, deps, suma, usados = [], {}, {}, 0.0, set()
+        while resto and len(legs) < n:
+            k, v = 0, None
+            for i, (s, p, ld) in enumerate(resto):  # la mejor, descontando lo repetido de su deporte
+                if v is not None and s <= v:
+                    break
+                w = s - pen_dep * deps.get(p["deporte"], 0)
+                if v is None or w > v:
+                    k, v = i, w
+            s, p, ld = resto.pop(k)
             eqs = set(equipos.get(p["juego"], ()))
             if ligas.get(p["liga"], 0) >= max_liga or eqs & usados:
                 continue
             usados |= eqs
             legs.append(p)
             ligas[p["liga"]] = ligas.get(p["liga"], 0) + 1
+            deps[p["deporte"]] = deps.get(p["deporte"], 0) + 1
             suma += ld
-            if len(legs) == n:
-                break
         return legs, suma
 
     meta = math.log(objetivo)
     lo, hi = 0.0, 4.0
+    legs, suma = elegir(lo)
+    if suma >= meta:
+        return legs  # las n más probables ya pagan el objetivo
     legs, suma = elegir(hi)
     if suma < meta:
         return legs
@@ -799,38 +852,82 @@ def seleccion_exacta(pool, n, objetivo, est_min, usar_pa=True, max_liga=5, equip
     return legs
 
 
-def armar_parlays(pool, usar_pa=True, solo=None, equipos=None):
-    """Igual que en la página: una por una, la pata que más paga por el riesgo que agrega
-    (ln momio decimal / -ln probabilidad), una por partido, mezclando deportes.
-    exacto: llena todas las patas apuntando al pago objetivo (cada pata debe pagar lo que falta repartido)."""
-    r = {p["id"]: math.log(decimal(momio_pata(p, usar_pa))) / -math.log(min(est_de(p, usar_pa), 0.99))
-         * (1 if p["real"] else 0.9) for p in pool}
+def mas_probable(pool, objetivo, max_legs, est_min, usar_pa=True, rango=None, equipos=None, max_liga=2):
+    """El parlay con MÁS probabilidad de pegar que paga al menos 'objetivo': prueba con 2, 3… patas y se queda
+    con el más probable. Si con ninguno alcanza, el que más se acerca."""
+    pago = lambda legs: math.prod(decimal(momio_pata(p, usar_pa)) for p in legs)
+    mejor, mp, cerca, mc = None, -1.0, None, 0.0
+    for n in range(2, max_legs + 1):
+        legs = seleccion_exacta(pool, n, objetivo, est_min, usar_pa, max_liga, equipos, rango, PEN_DEPORTE)
+        if len(legs) < n:
+            break  # ya no hay más partidos
+        d = pago(legs)
+        if d >= objetivo:
+            pr = math.prod(prob_pata(p, usar_pa) for p in legs)
+            if pr > mp:
+                mejor, mp = legs, pr
+        elif d > mc:
+            cerca, mc = legs, d
+    return mejor or cerca or []
+
+
+def armar_parlays(pool, usar_pa=True, solo=None, equipos=None, joyitas=None):
+    """Igual que en la página (construirParlays en plantilla.html: si cambias uno, cambia el otro).
+    prob: el más probable que paga el objetivo. joyitas: lo mismo, solo con joyitas. candados: solo candados.
+    exacto: llena todas las patas apuntando al pago objetivo (la Lotería)."""
     res = []
-    for nombre, desc, objetivo, max_legs, est_min, rango, exacto in PLANTILLAS:
+    for nombre, desc, modo, objetivo, max_legs, est_min, rango in PLANTILLAS:
         if solo and nombre not in solo:
             continue
-        if exacto:
+        if modo == "exacto":
             legs = seleccion_exacta(pool, max_legs, objetivo, est_min, usar_pa, equipos=equipos, rango=rango)
             d = math.prod(decimal(momio_pata(p, usar_pa)) for p in legs) if legs else 1
             if len(legs) < max_legs * 0.6 or d < objetivo * 0.5:
                 continue
         else:
-            legs, juegos, cuenta, d = [], set(), {}, 1.0
-            while len(legs) < max_legs and d < objetivo:
-                cands = [p for p in pool if p["juego"] not in juegos and est_de(p, usar_pa) >= est_min
-                         and (not rango or rango[0] <= momio_pata(p, usar_pa) <= rango[1])]
-                if not cands:
-                    break
-                p = max(cands, key=lambda p: r[p["id"]] - 0.15 * cuenta.get(p["deporte"], 0))
-                legs.append(p)
-                juegos.add(p["juego"])
-                cuenta[p["deporte"]] = cuenta.get(p["deporte"], 0) + 1
-                d *= decimal(momio_pata(p, usar_pa))
-            if len(legs) < 2 or (objetivo < 999 and d < objetivo * 0.6):
+            base = [p for p in joyitas or [] if not p.get("joya_fria")] if modo == "joyitas" else \
+                [p for p in pool if p.get("candado") is True] if modo == "candados" else pool
+            legs = mas_probable(base, objetivo, max_legs, est_min, usar_pa, rango, equipos)
+            d = math.prod(decimal(momio_pata(p, usar_pa)) for p in legs) if legs else 1
+            if len(legs) < 2 or d < objetivo * 0.6:
                 continue
         res.append({"nombre": nombre, "desc": desc, "legs": [p["id"] for p in legs], "dec": round(d, 2),
                     "prob": round(math.prod(est_de(p, usar_pa) for p in legs), 6)})
     return res
+
+
+# ---- derechas (una sola apuesta al ganador)
+DERECHA_MOMIO = (-200, 400)   # que sí paguen, sin irse a las sorpresas de 1 en 6
+
+
+def prob_derecha(p, usar_pa=True):
+    """En una derecha a la historia no se le cree NADA por encima de la casa (lo que marcaba como "valor"
+    pegó menos que la casa): lo que dice la casa, o menos si la historia ya corregida dice menos, más lo que
+    suma el Pago Anticipado. Así el valor sale solo del PA y del precio."""
+    return con_pa(p, min(p["est"], p["p_mkt"]), usar_pa)
+
+
+def valor_derecha(p, usar_pa=True):
+    """Cuánto deja cada peso apostado, a la larga: probabilidad (con Pago Anticipado) × pago − 1."""
+    return prob_derecha(p, usar_pa) * decimal(p["momio"]) - 1
+
+
+def derechas(todos, usar_pa=True, maximo=8, minimo=-0.04, max_dep=4):
+    """Ganadores con momio real donde la casa cobra menos (o nada) ya contando el Pago Anticipado.
+    La mejor por partido; las de más valor primero, máx. 4 por deporte. En la página: derechasLista()."""
+    cs = [p for p in todos if p.get("fam") in ("ml_L", "ml_V") and p.get("real") and p.get("momio") and p.get("p_mkt")
+          and DERECHA_MOMIO[0] <= p["momio"] <= DERECHA_MOMIO[1] and not p.get("sesgo_liga") and not es_frio(p)]
+    mejor = {}
+    for p in cs:
+        v = valor_derecha(p, usar_pa)
+        if v >= minimo and (p["juego"] not in mejor or v > mejor[p["juego"]][0]):
+            mejor[p["juego"]] = (v, p)
+    out, deps = [], {}
+    for _, p in sorted(mejor.values(), key=lambda x: -x[0]):
+        if deps.get(p["deporte"], 0) < max_dep and len(out) < maximo:
+            out.append(p)
+            deps[p["deporte"]] = deps.get(p["deporte"], 0) + 1
+    return out
 
 
 # =========================================================================== combinadas (mismo partido)

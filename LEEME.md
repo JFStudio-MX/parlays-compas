@@ -34,13 +34,19 @@ Datos gratis de ESPN: momios de DraftKings, resultados, jugadas, lesiones, pron�
   - *vs mercado estimado*: la historia le gana por 7 puntos o más a lo que debería dar la casa.
   - *la mejor del partido*: si un partido no tiene joyita, sale la apuesta con más ventaja contra la casa (3 puntos o más). Ventaja chica: úsala como pata.
   - Abajo, **combinadas del mismo partido** que pegaron juntas y se refuerzan.
-- **Parlays armados**: se arman al abrir la página con la hora del momento (lo que ya empezó no entra) y respetan los filtros.
+- **Parlays armados**: se arman al abrir la página con la hora del momento (lo que ya empezó no entra) y respetan los filtros. Desde el 2 dic con **"probabilidad primero"**: cada uno es el parlay más probable que todavía paga lo que promete (ver "Ajuste del 2 dic" abajo).
+  - **Seguro**: las 2 o 3 patas más probables que juntas pagan +100 o más (cada pata 72%+). Pega ~4 de cada 10.
+  - **Corto**: busca +200 con patas de 68%+. Pega ~3 de cada 10.
+  - **Mediano**: busca +500 con patas de 64%+. Pega ~1 de cada 7.
+  - **Bombazo**: busca +2000 con patas de 58%+. Pega ~1 de cada 25.
+  - **Joyitas**: puras joyitas, las más probables que juntas pagan +250 o más. No entran los tipos de joyita que han pegado menos de 55% (con 20+ calificadas).
+  - **Escalera de candados**: puros candados de -180 a -350, buscando +1000.
   - **Lotería**: 18 patas de varias ligas y días; $10 que hagan $20,000 o más.
-  - **Escalera de candados**: 10 favoritos de -180 a -350.
-  - **Corto**: busca +160.
-  - **Mediano**: busca +500.
-  - **Bombazo**: busca +2000.
+  - Cada pata paga -350 o mejor, va un partido por pata, máximo 2 por liga, y a igualdad de probabilidad se mezclan deportes.
   - Cada pata dice **por qué** entró (promedio contra la línea, cuántas veces pegó, lo que da la casa, PA, rival, alertas) y arriba un resumen con la pata más floja. Con **×** la quitas y el parlay se rearma.
+  - Cada tarjeta dice cuántas veces pega ("4 de cada 10") y, cuando ya haya resultados, cuántos ha pegado ese parlay desde el ajuste.
+  - **Derechas con valor** (abajo de los parlays): una sola apuesta al ganador, de -200 a +400. Contra la casa la historia de los equipos no ha encontrado valor, así que el valor sale del Pago Anticipado de tu casa y del precio: cada una dice la probabilidad con PA y "vale la pena si te pagan +X o más" (compáralo con el momio de tu casa).
+  - **Qué ha pegado y qué no** (hasta abajo): los tipos de apuesta que más y menos han pegado, y los que quedaron fuera de los parlays por fríos.
 - **En vivo** (desde el 2 dic): los partidos que ya empezaron, con marcador, reloj y momios en vivo de ganador, hándicap y total. Tocas un momio y entra a Mi parlay (se puede mezclar con lo que no ha empezado).
   - Los momios son de "DraftKings - Live Odds" vía ESPN (`envivo.py`). Cada corrida (cada 15 min en la versión de los compas) deja la foto del momento; con la pestaña abierta, el navegador le vuelve a preguntar a ESPN cada ~45 s, así que no hay que esperar la corrida.
   - En las demás pestañas solo se revisa el marcador cada 5 min (para la tira roja de arriba de Partidos y el contador). Con la página escondida no se pide nada.
@@ -51,7 +57,8 @@ Datos gratis de ESPN: momios de DraftKings, resultados, jugadas, lesiones, pron�
 - **⚡ Armar parlay de hoy**: los mismos parlays, solo con lo que queda de hoy.
 - **⚙ Filtrar**: buscar equipo o jugador, tipo de apuesta (ganador, totales, puntos, yardas…), rango de momio, probabilidad mínima, solo momio real, solo con PA de tu casa, sin alertas, ligas y orden. Aplica a todas las pestañas y a los parlays armados.
 - **🔄 Actualizar**: vuelve a bajar momios y lesiones sin cerrar la página.
-- **Mi parlay → Completar / Armármelo**: pones cuánto quieres cobrar y le agrega las patas que más pagan por el riesgo hasta llegar.
+- **Mi parlay → Completar / Armármelo**: pones cuánto quieres cobrar y le agrega las patas más probables que alcanzan (misma regla que los parlays armados).
+- **Mi parlay → la que más te lo puede tirar**: si una pata va muy por debajo de las demás (menos de 50%, o 15 puntos abajo del resto), avisa cuánto pagaría y cuántas veces pegaría el parlay sin ella.
 - **Stats e IA**:
   - *Stats de TeamRankings* (gratis): buscas una estadística en español ("yardas por tierra que permite") y sale la tabla de toda la liga con los equipos de la semana resaltados. TeamRankings pide 10 s entre consultas; lo que baja se guarda.
   - *Pregúntale a la IA*: preguntas libres; busca en TeamRankings y en el historial de ESPN y contesta con números. Necesita el paquete `anthropic` y una clave (ver Configuración). Cuesta unos centavos de dólar por pregunta y lo muestra en cada respuesta.
@@ -117,6 +124,21 @@ Datos gratis de ESPN: momios de DraftKings, resultados, jugadas, lesiones, pron�
 - Las líneas de 0.5 tiros en fútbol (Playdoit no las da) ya no salen en joyitas ni en parlays, solo en la ficha del partido.
 - Arranca con 300 apuestas calificadas; con menos no corrige nada.
 
+## Ajuste del 2 dic: parlays con "probabilidad primero"
+
+Con 2,011 apuestas ya calificadas (23 nov–2 dic) se revisó por qué los parlays armados casi no pegaban.
+
+- **El problema:** el armador elegía una por una "la pata que más paga por el riesgo que agrega". Con la comisión de la casa esa cuenta siempre prefiere los volados (una pata de 50% salía mejor que una de 85%), y encima escogía donde la historia más "le ganaba" a la casa, que es justo donde más se equivoca. Los parlays salían llenos de patas de 50–60% que pegaban menos de la mitad.
+- **Ahora:** cada parlay es el más probable que todavía paga su objetivo, con un mínimo de probabilidad por pata (`mercados.mas_probable`, y lo mismo en la página). Al escoger, a la historia no se le cree más de 3 puntos por encima de la casa.
+- **Qué ha pegado:** candados 82%, joyitas de matchup 76%, casi candados 70%; por tipo de apuesta: tarjetas (95%), córners de un equipo (94%), recepciones NFL (87%), puntos+rebotes+asistencias NBA (87%), más de X goles (80%).
+- **Qué no:** joyitas de valor (47%), vs mercado estimado (51%), rol nuevo (41%); NCAA americano (50%), tiros a gol NHL (47%), tiros a puerta 0.5 (58%), ambos anotan (43%).
+- **Fríos** (`calibrar.frios`): en cada corrida se hace un examen sin trampa (`calibrar.prueba_adelante`: para cada día se ajusta solo con lo de antes y se predice ese día). El deporte o tipo de apuesta que ahí pega 8+ puntos menos de lo que dice la página ya corregida (con 20+ apuestas y una diferencia que no es suerte) no entra a los parlays y su tarjeta lo avisa. Regresa solo cuando vuelva a pegar.
+- **Tope:** las apuestas de equipo sin momio real ya no pasan de 87% (lo que salía en 90%+ pegó 82%).
+- **Ganadores con momio real:** el ajuste le restaba ~5 puntos a cualquier ganador (a uno de +200 que la casa ve en 32% le ponía 26%), porque el historial solo trae apuestas que la app escogió. Ahora se queda prácticamente en lo que dice la casa.
+- **Pago Anticipado:** lo que suma ya no sale solo de los ~20 partidos del equipo (a algunos les daba +12 puntos por pura racha). Parte de la tasa medida en 4,111 partidos guardados (llegar a la ventaja y no ganar: fútbol 2.4%, NHL 1.8%, NFL 0.8%, NBA 0.7%), la historia del equipo la mueve poco, y a un equipo muy abajo en los momios le toca menos.
+- **Lo que no se movió:** se probaron 12 variantes del corrector de probabilidades con el examen sin trampa y ninguna le ganó al actual, salvo el tope. La probabilidad ya sale atinada (dice 70.9%, pega 70.6%); lo que estaba mal era cómo se escogían las patas.
+- El historial ahora guarda también la racha, el tamaño de la muestra y la exigencia de cada línea, para que la corrección pueda aprender de eso cuando haya suficientes.
+
 ## Configuración (`datos/config.json`)
 
 | Campo | Para qué |
@@ -154,7 +176,7 @@ Mándale el parlay como lo metiste (casa, monto, momio total y cada pata). Lo ag
 | `envivo.py` | Partidos en vivo: marcador y momios del momento (la página tiene los mismos lectores en JavaScript). |
 | `historial.py` | Calificación automática y tus apuestas. |
 | `perfiles.py` | Perfiles de equipos y jugadores, resultados de la temporada y tablas (pestaña Equipos). |
-| `calibrar.py` | Corrección con el historial: aprende cuánto se pasa cada deporte, tipo de apuesta y categoría. |
+| `calibrar.py` | Corrección con el historial: aprende cuánto se pasa cada deporte, tipo de apuesta y categoría. También el examen sin trampa y los "fríos". |
 | `props_odds.py` | Momios reales de jugadores (The Odds API). |
 | `avisos.py` | Telegram. |
 | `servidor.py` | Servidor local: guarda apuestas, Stats/IA y el botón Actualizar. |

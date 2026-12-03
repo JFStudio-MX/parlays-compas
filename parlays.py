@@ -344,6 +344,11 @@ def etiqueta_mercado(k):
     return f"{DEPORTE.get(dep, dep)} · {nom}" + (" (más de 0.5)" if linea == "05" else "")
 
 
+def etiqueta_frio(k):
+    tipo, _, resto = k.partition(":")
+    return DEPORTE.get(resto, resto) + " (todo)" if tipo == "dep" else etiqueta_mercado(resto)
+
+
 def resumen_correccion(cal, todos, juegos, ahora):
     """Cuánto movió la corrección lo que viene (por deporte) y qué tipos de apuesta castiga o premia."""
     if not cal.activo:
@@ -532,6 +537,15 @@ def main():
     n_cal = historial.calificar(ahora)
     cal = calibrar.Calibrador(historial.calificadas(), ahora)
     mercados.CAL = cal if cal.activo else None
+    # examen sin trampa: lo que habría dicho de cada día sabiendo solo lo de antes. De ahí salen los deportes y
+    # tipos de apuesta "fríos" (la app se sigue pasando aun ya corregida): esos no entran a los parlays.
+    examen = calibrar.prueba_adelante(historial.calificadas()) if cal.activo else []
+    mercados.FRIOS = calibrar.frios(examen)
+    for p in todos:
+        if mercados.es_frio(p):
+            p["frio"] = True
+            x = mercados.FRIOS.get("mer:" + calibrar.mercado(p["regla"], p["deporte"])) or mercados.FRIOS["dep:" + p["deporte"]]
+            p.setdefault("tags", []).append(f"⚠ viene frío: este tipo de apuesta pegó {x['g']} de {x['n']}")
     f_pa = historial.factor_pa()  # el Pago Anticipado también: lo que de verdad salva
     for p in todos:
         if p.get("pa"):
@@ -540,6 +554,8 @@ def main():
     if cal.activo:
         print(f"   Corrección con el historial: {cal.n} apuestas calificadas ({cal.n_casa} con momio de la casa);"
               f" Pago Anticipado ×{f_pa}")
+        if mercados.FRIOS:
+            print("   Fuera de los parlays por fríos: " + ", ".join(etiqueta_frio(k) for k in mercados.FRIOS))
 
     # ---- candados
     candados = mercados.mejor_por_familia(todos, mercados.cumple_candado)
@@ -603,8 +619,13 @@ def main():
                         f"~{p['p_mkt'] * 100:.0f}% y la historia dice {p['hits']}/{p['n']}. Ventaja chica "
                         f"({edge * 100:.0f} puntos): úsala como pata, no como base."))
         joy_final.append(p)
+    tasas = historial.tasa_cats()
     for p in joy_final:
         mercados.fijar_cat(p, f"joyita:{p['joya']}")
+        n, g = tasas.get(f"joyita:{p['joya']}", (0, 0))
+        if n >= mercados.JOYA_FRIA[0] and g / n < mercados.JOYA_FRIA[1]:  # no entra al parlay de Joyitas
+            p["joya_fria"] = True
+            p.setdefault("tags", []).append(f"⚠ este tipo de joyita ha pegado {g} de {n}")
 
     # ---- momios reales de jugadores (si hay clave)
     pool = mercados.pool_parlays(todos)
@@ -615,12 +636,15 @@ def main():
     # ---- parlays de hoy (para el historial y Telegram; en la página se arman al abrirla)
     J = {g["id"]: g for g in juegos}
     pool_hoy = [p for p in pool if a_mx(J[p["juego"]]["fecha"]).date() == ahora.date() and a_mx(J[p["juego"]]["fecha"]) > ahora]
-    parlays_hoy = mercados.armar_parlays(pool_hoy, usar_pa)
+    equipos = {g["id"]: (g["L"]["id"], g["V"]["id"]) for g in juegos}
+    de_hoy = lambda p: a_mx(J[p["juego"]]["fecha"]).date() == ahora.date() and a_mx(J[p["juego"]]["fecha"]) > ahora
+    parlays_hoy = mercados.armar_parlays(pool_hoy, usar_pa, equipos=equipos, joyitas=[p for p in joy_final if de_hoy(p)])
     parlays_hoy = [pl for pl in parlays_hoy if pl["nombre"] != "Lotería"]
     # la lotería usa todos los días (18 partidos de varias ligas)
     pool_vivo = [p for p in pool if a_mx(J[p["juego"]]["fecha"]) > ahora]
-    equipos = {g["id"]: (g["L"]["id"], g["V"]["id"]) for g in juegos}
     parlays_hoy += mercados.armar_parlays(pool_vivo, usar_pa, solo={"Lotería"}, equipos=equipos)
+    # derechas (una sola apuesta al ganador): se guardan para ver con el tiempo si de verdad dejan
+    derechas = mercados.derechas([p for p in todos if a_mx(J[p["juego"]]["fecha"]) > ahora], usar_pa)
     for pl in parlays_hoy:
         pl["legs_picks"] = [PICKS[i] for i in pl["legs"]]
 
@@ -633,6 +657,8 @@ def main():
     for pl in parlays_hoy:
         for i in pl["legs"]:
             cats.setdefault(i, set()).add(f"parlay:{pl['nombre']}")
+    for p in derechas:
+        cats.setdefault(p["id"], set()).add("derecha")
     # en sombra: joyitas que la corrección apagó; se califican para ver si algún día vuelven a servir
     for p in mercados.mejor_por_familia([p for p in todos if p.get("sombra")], lambda p: True):
         cats.setdefault(p["id"], set()).add(f"sombra:{p['sombra']}")
@@ -641,6 +667,15 @@ def main():
     mostrados = list({p["id"]: p for p in cand_final + joy_final + pool}.values())
     resumen["correccion"] = resumen_correccion(cal, mostrados, juegos, ahora)
     resumen["correccion"]["pa"] = f_pa
+    if examen:  # qué tan atinada sale la probabilidad con apuestas que el ajuste no había visto
+        resumen["correccion"]["examen"] = {
+            "n": len(examen), "est": round(sum(p for _, p in examen) / len(examen), 3),
+            "pct": round(sum(r["estado"] == "gano" for r, _ in examen) / len(examen), 3)}
+    resumen["frios"] = [{"k": k, "nombre": etiqueta_frio(k), **v} for k, v in
+                        sorted(mercados.FRIOS.items(), key=lambda kv: -kv[1]["n"])]
+    for x in resumen.get("por_mercado", []):
+        x["nombre"] = etiqueta_mercado(x["k"])
+        x["frio"] = "mer:" + x["k"] in mercados.FRIOS or "dep:" + x["k"].split(":")[0] in mercados.FRIOS
     apuestas, estado_ap = historial.apuestas_y_estado()
 
     # perfiles de equipos y jugadores (pestaña Equipos)
