@@ -199,4 +199,5 @@ Arriba en la pestaña Parlays: $10 para cobrar $2,000 o más, con puros momios n
 Hay dos versiones para compartir: la de los compas (con clave, igual que siempre) y la de la gente (`gente/index.html`): abierta, con aviso de +18, sin fotos ni escudos (siglas con el color del equipo), sin apuestas, sin el parlay de la tarde y sin nombre de nadie. Arranca sin casa elegida.
 
 - Armarla con lo último que bajaste: `python publicar.py`. Verla: `python -m http.server 8767 --bind 127.0.0.1 -d gente` y abrir http://127.0.0.1:8767
-- Para publicarla: 1) `git push`; 2) variable `PUBLICAR_GENTE` = `si` en GitHub; 3) proyecto nuevo en Vercel con la rama `sitio-gente` como producción y, en Ignored Build Step, solo producción. Para apagarla: borrar la variable y el proyecto.
+- **En línea: https://parlays-gente.vercel.app** (publicada el 3 dic). Se actualiza en la misma corrida que la de los compas: la Action sube la rama `sitio-gente` y la publica el proyecto `parlays-gente` de Vercel.
+- **Apagarla:** `gh variable delete PUBLICAR_GENTE -R JFStudio-MX/parlays-compas` (deja de actualizarse) y borrar el proyecto `parlays-gente` en Vercel (desaparece el link).

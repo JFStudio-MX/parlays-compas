@@ -73,7 +73,8 @@ jobs:
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" sitio
 
       # Versión para la gente (abierta, +18): rama "sitio-gente", para un proyecto de Vercel aparte.
-      # APAGADA hasta crear la variable PUBLICAR_GENTE = si (GitHub → Settings → Variables → Actions).
+      # Se prende y se apaga con la variable PUBLICAR_GENTE = si (GitHub → Settings → Variables → Actions).
+      # OJO: no cambiar la forma del ignoreCommand; con otra redacción Vercel canceló también producción.
       # ignoreCommand: solo construye en producción, así el proyecto de los compas no hace copias de esta rama.
       - name: Publicar la versión para la gente
         if: vars.PUBLICAR_GENTE == 'si'
@@ -82,7 +83,7 @@ jobs:
         run: |
           SITIO=$(mktemp -d)
           cp -r gente "$SITIO"/
-          jq '.outputDirectory = "gente" | .ignoreCommand = "[ \"$VERCEL_ENV\" != production ]"' vercel.json > "$SITIO"/vercel.json
+          jq --arg c 'if [ "$VERCEL_ENV" == "production" ]; then exit 1; else exit 0; fi' '.outputDirectory = "gente" | .ignoreCommand = $c' vercel.json > "$SITIO"/vercel.json
           cd "$SITIO"
           git init -q -b sitio-gente
           git config user.name "parlays-bot"
