@@ -1,0 +1,22 @@
+{
+  "framework": null,
+  "installCommand": "echo sin instalar",
+  "buildCommand": "echo sin build",
+  "outputDirectory": "gente",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    }
+  ],
+  "ignoreCommand": "if [ \"$VERCEL_ENV\" == \"production\" ]; then exit 1; else exit 0; fi"
+}
