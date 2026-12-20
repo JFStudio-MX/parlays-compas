@@ -103,8 +103,8 @@ Datos gratis de ESPN: momios de DraftKings, resultados, jugadas, lesiones, pron�
 
 ## Cómo leer los números
 
-- Momios con **≈** son aproximados: cámbialos por los de tu casa en Mi parlay.
-- **Momio justo**: lo que debería pagar según la historia. Si tu casa paga más, conviene.
+- Momios con **≈** son aproximados: cámbialos por los de tu casa en Mi parlay. Los que dicen **DraftKings** son reales (referencia: en tu casa pueden variar un poco).
+- **Momio justo**: lo que debería pagar sin la comisión de la casa. Si tu casa paga más, conviene.
 - La probabilidad mezcla la historia con lo que dice la casa (y en jugadores, con su promedio y lo que permite el rival), y luego se **corrige con lo que ha pegado la app** (abajo). No es garantía.
 
 ## Corrección con el historial (`calibrar.py`, desde el 30 nov)
@@ -146,6 +146,24 @@ La app se especializa en NBA, NFL, NHL y fútbol. NCAA básquet, NCAA americano 
 - **Regresar uno:** agrégalo a `ACTIVOS` en `nucleo.py` (por ejemplo `"ufc"`) y sube el cambio. Para probarlo una vez sin cambiar nada: `python parlays.py --ligas ufc`.
 - Por qué: desde el 3 dic NCAA básquet fue el más disparejo (58% una semana, 78% la otra) y perdía 7% con momio de la casa; NCAA americano ya terminó su temporada y de UFC solo hubo 7 apuestas.
 
+## Momios reales de jugadores y registro en el cel (20 dic)
+
+Revisión del 3 al 20 dic con lo que se mostró y ya se calificó (4,264 apuestas): pegó 68.9% y la página decía 68.0%. NBA 72.9%, NHL 69.3%, NFL 67.4%, fútbol 66.7%. Lo que falló fue arriba: lo que salía en 80–90% pegó 78% y lo de 90%+ pegó 79%; y los parlays armados largos (Mediano, Escalera, Bombazo, Lotería) pegaron 2 de 68. La causa: casi ninguna apuesta de jugador traía precio de la casa (1 de 141 candados), así que la probabilidad salía de 10 partidos.
+
+- **Momio real de DraftKings, gratis** (`props_espn.py`): la API de ESPN publica todos los mercados de DraftKings de cada partido. De ahí sale, por jugador y estadística, cada línea con su precio (NBA y NHL el día del partido; Premier, LaLiga y otras ligas de fútbol desde antes). Ya no hace falta la clave de The Odds API.
+- **La probabilidad parte de la casa.** Con precio real, la app arranca de lo que dice DraftKings ya sin su comisión, y la historia del jugador la mueve muy poco. Comparado el 20 dic con 496 apuestas: la historia sola se alejaba de la casa 6.7 puntos en promedio y hasta 43 (un «9 de 10» que la casa ve en 53%). Un candado con precio real ahora es: lo logró 9 de 10, la casa lo ve en 66% o más y paga -350 o mejor.
+- **Comisión por el método de potencia** (`nucleo.sin_vig_pot`): el reparto parejo le quitaba de más al favorito (a un -300 lo dejaba en 70.6%; este, en 72.6%).
+- **Líneas que la casa no da:** si DraftKings tiene al jugador en esa estadística pero no en esa línea, la apuesta no sale de candado ni entra a parlays.
+- **Tarjeta:** momio y casa, probabilidad de la app y de la casa, **momio justo** («si tu casa paga mejor, conviene»), el otro lado cuando existe y **líneas alternas** con su precio y cuántas veces se cumplió cada una. DraftKings es la referencia: en tu casa el precio puede variar un poco.
+- **NFL:** ESPN trae la línea principal de cada jugador pero sin precio. Sirve de freno: pedir más que la línea de la casa no pasa de 50%, y justo en la línea, de 58%. La tarjeta dice dónde está la línea y si se movió.
+- **Sin precio real:** la corrección ahora puede doblarse arriba de 75% y tiene un techo que se mide en cada corrida con lo que de verdad pegó (`calibrar.techos`, entre 76% y 87%).
+- **Empates en línea entera** (hándicap -3 y gana por 3) ya cuentan como anuladas, no como perdidas. El factor del Pago Anticipado ya no se corrige a sí mismo.
+- **Mis apuestas en el cel:** en la versión de los compas cada quien registra lo que metió con «Lo metí». Se guarda en su navegador (nadie más lo ve), se califica solo al abrir la página, trae ROI, y se puede respaldar y restaurar. Para eso la app apunta la regla de todo lo que sale en la página y lo califica cuando termina el partido (`datos/vistos.json` y `datos/resultados.json`). En la versión abierta al público no sale.
+- **Precio de apertura y de cierre:** el historial guarda el primer momio real con el que se mostró cada apuesta (`m0`) y el último antes del partido, para medir después si la app le gana al cierre.
+- Lo que se dejó como está, a propósito: los parlays armados largos siguen saliendo (quitarlos o juntarlos es decisión tuya); no hay comparador de casas ni arbitraje (con una sola casa no sirve).
+
+Hecho entre tres: Claude (motor, pruebas y revisión), GPT-6.3 Astra en Codex (interfaz) y Gemini 4 Neon (crítica del modelo de probabilidades).
+
 ## Configuración (`datos/config.json`)
 
 | Campo | Para qué |
@@ -156,7 +174,7 @@ La app se especializa en NBA, NFL, NHL y fútbol. NCAA básquet, NCAA americano 
 | `deportes` | Opcional, solo para tu compu: la lista de deportes prendidos, por ejemplo `["nba", "nfl", "nhl", "futbol", "ufc"]`. Si no está, manda `ACTIVOS` de `nucleo.py`. |
 | `pago_anticipado` | `true`/`false`. |
 | `tope_mensual` | Lo máximo que quieres apostar al mes (0 = sin tope). Sale una barra en Mis apuestas. |
-| `odds_api_key` | Clave gratis de https://the-odds-api.com (500 créditos al mes) para **momios reales de jugadores**. `odds_api_max_creditos` limita lo que gasta cada corrida (40 por defecto). |
+| `odds_api_key` | Ya no hace falta: los momios reales de jugadores salen gratis de ESPN (`props_espn.py`). Si la pones (https://the-odds-api.com, 500 créditos al mes), se usa además para lo que ESPN no traiga. |
 | `telegram_token` / `telegram_chat_id` | Para que te lleguen los parlays de hoy por Telegram con `python parlays.py --avisar` (cómo sacarlos: ver `avisos.py`). |
 
 ## Versión para los compas (móvil y privada)
@@ -167,6 +185,7 @@ La app se especializa en NBA, NFL, NHL y fútbol. NCAA básquet, NCAA americano 
 - **Actualizar ya mismo:** `gh workflow run actualizar.yml -R JFStudio-MX/parlays-compas` (o en GitHub → Actions → Actualizar parlays → Run workflow).
 - **Si cambias el código** (o Claude lo cambia): `git pull` y luego `git push` en esta carpeta; la siguiente actualización ya sale con los cambios.
 - Cada compa: abre la liga, pone la clave (se queda guardada en su cel), arma su parlay y le da "Copiar para WhatsApp". Tip: en el cel, "Agregar a pantalla de inicio" y queda como app.
+- **Mis apuestas** también les sale a ellos: lo que registran con "Lo metí" se queda en su cel y se califica solo. Si cambian de cel, "Respaldar" copia su registro y "Restaurar" lo pega en el nuevo.
 
 ## Pasarle apuestas a Claude por el chat
 
@@ -185,7 +204,8 @@ Mándale el parlay como lo metiste (casa, monto, momio total y cada pata). Lo ag
 | `historial.py` | Calificación automática y tus apuestas. |
 | `perfiles.py` | Perfiles de equipos y jugadores, resultados de la temporada y tablas (pestaña Equipos). |
 | `calibrar.py` | Corrección con el historial: aprende cuánto se pasa cada deporte, tipo de apuesta y categoría. También el examen sin trampa y los "fríos". |
-| `props_odds.py` | Momios reales de jugadores (The Odds API). |
+| `props_espn.py` | Momios reales de DraftKings para las apuestas de jugador (gratis, de ESPN): precio, probabilidad de la casa, líneas alternas y la línea principal de la NFL. |
+| `props_odds.py` | Momios reales de jugadores con The Odds API (opcional, solo si pones la clave). |
 | `avisos.py` | Telegram. |
 | `servidor.py` | Servidor local: guarda apuestas, Stats/IA y el botón Actualizar. |
 | `estadisticas.py` | TeamRankings (respeta 10 s entre consultas). |
@@ -195,7 +215,7 @@ Mándale el parlay como lo metiste (casa, monto, momio total y cada pata). Lo ag
 
 Carpetas:
 - `cache/`: partidos guardados para no volver a bajarlos.
-- `datos/`: historial, apuestas y configuración. **No la borres.**
+- `datos/`: historial, apuestas y configuración. **No la borres.** También: `props_dk.json` (momios de DraftKings de los próximos partidos), `vistos.json` y `resultados.json` (todo lo que salió en la página y cómo quedó).
 - `salida/`: copia de cada corrida.
 
 ## Parlay de la tarde (3 dic)
