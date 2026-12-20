@@ -4,8 +4,7 @@ Abre **Parlays** desde Inicio (o doble clic en `VER PARLAYS.bat`):
 1. Baja los partidos que vienen:
    - fútbol: 8 días (la jornada completa con Champions y Europa League);
    - NFL: hasta el siguiente lunes;
-   - NCAA americano: 7 días;
-   - NBA, NHL y NCAA básquet: hoy y mañana.
+   - NBA y NHL: hoy y mañana.
 
    Se cambia en `dias_por_deporte` de `datos/config.json`.
 2. Califica lo del día anterior.
@@ -13,10 +12,8 @@ Abre **Parlays** desde Inicio (o doble clic en `VER PARLAYS.bat`):
 
 **Deja abierta la ventanita negra mientras la uses**: así se guardan tus apuestas.
 
-Ligas: NBA, NFL, NHL, UFC, NCAA básquet y NCAA americano (en NCAA solo partidos con equipos del top 25).
+Deportes: **NBA, NFL, NHL y fútbol**, nada más (desde el 20 dic; ver "Solo cuatro deportes" abajo).
 Fútbol: Liga MX, Premier, LaLiga, Serie A, Bundesliga, Ligue 1, Eredivisie, Liga Portugal, Turquía, Bélgica, Escocia, Championship, Brasileirão, Argentina, MLS, Arabia, J-League, Champions, Europa League, Conference, Libertadores, Sudamericana y las copas de España, Inglaterra, Italia y Alemania (para los días en que no hay nada).
-UFC: peleas de las próximas 2 semanas con foto, récord, edad, alcance y guardia. Picks de ganador, si va a decisión y método (KO o sumisión). Mientras ESPN no publica momios, el ganador se acerca al 50/50 y "va a decisión" parte del ~47% de UFC. Se califican solas con el resultado de ESPN.
-Tenis: queda para enero, cuando arranca la temporada ATP/WTA.
 Datos gratis de ESPN: momios de DraftKings, resultados, jugadas, lesiones, pronóstico de ESPN, clima y tarjetas por equipo. Árbitros de Premier, Championship y Escocia: football-data.co.uk (ESPN no publica el árbitro).
 
 ## Pestañas
@@ -139,6 +136,16 @@ Con 2,011 apuestas ya calificadas (23 nov–2 dic) se revisó por qué los parla
 - **Lo que no se movió:** se probaron 12 variantes del corrector de probabilidades con el examen sin trampa y ninguna le ganó al actual, salvo el tope. La probabilidad ya sale atinada (dice 70.9%, pega 70.6%); lo que estaba mal era cómo se escogían las patas.
 - El historial ahora guarda también la racha, el tamaño de la muestra y la exigencia de cada línea, para que la corrección pueda aprender de eso cuando haya suficientes.
 
+## Solo cuatro deportes (20 dic)
+
+La app se especializa en NBA, NFL, NHL y fútbol. NCAA básquet, NCAA americano y UFC quedaron **apagados** (tenis nunca se metió).
+
+- Ya no se bajan sus partidos ni salen en Candados, Joyitas, Parlays, En vivo ni Equipos.
+- El Historial cuenta solo los cuatro deportes. Lo que ya se había recomendado de los apagados sigue guardado en `datos/historial.json` (lo pendiente se termina de calificar), pero no entra en los porcentajes. Los parlays armados de antes se quedan como fueron.
+- La corrección (`calibrar.py`) sigue aprendiendo de todo lo guardado; lo viejo pesa cada vez menos.
+- **Regresar uno:** agrégalo a `ACTIVOS` en `nucleo.py` (por ejemplo `"ufc"`) y sube el cambio. Para probarlo una vez sin cambiar nada: `python parlays.py --ligas ufc`.
+- Por qué: desde el 3 dic NCAA básquet fue el más disparejo (58% una semana, 78% la otra) y perdía 7% con momio de la casa; NCAA americano ya terminó su temporada y de UFC solo hubo 7 apuestas.
+
 ## Configuración (`datos/config.json`)
 
 | Campo | Para qué |
@@ -146,6 +153,7 @@ Con 2,011 apuestas ya calificadas (23 nov–2 dic) se revisó por qué los parla
 | `casa` | Tu casa por defecto (Playdoit). En la página la cambias con el selector. |
 | `anthropic_api_key` | Clave de https://console.anthropic.com para "Pregúntale a la IA". También hay que instalar el paquete: `python -m pip install anthropic`. `ia_modelo`: Claude Opus 5.5 por defecto. |
 | `dias_por_deporte` | Cuántos días hacia adelante revisa cada deporte. |
+| `deportes` | Opcional, solo para tu compu: la lista de deportes prendidos, por ejemplo `["nba", "nfl", "nhl", "futbol", "ufc"]`. Si no está, manda `ACTIVOS` de `nucleo.py`. |
 | `pago_anticipado` | `true`/`false`. |
 | `tope_mensual` | Lo máximo que quieres apostar al mes (0 = sin tope). Sale una barra en Mis apuestas. |
 | `odds_api_key` | Clave gratis de https://the-odds-api.com (500 créditos al mes) para **momios reales de jugadores**. `odds_api_max_creditos` limita lo que gasta cada corrida (40 por defecto). |

@@ -5,9 +5,9 @@ Datos gratis de ESPN (momios de DraftKings, resultados, lesiones, jugadas y esta
 Solo usa la librería estándar de Python.
 
 Uso:
-    python parlays.py                 # hoy y mañana (NFL hasta el siguiente lunes, NCAA americano 7 días)
+    python parlays.py                 # NBA, NFL, NHL y fútbol: hoy y mañana (NFL hasta el siguiente lunes)
     python parlays.py --dias 3        # ventana más larga
-    python parlays.py --ligas nba,nhl # solo algunas ligas
+    python parlays.py --ligas nba,nhl # solo algunas ligas (también sirve para una apagada: --ligas ufc)
     python parlays.py --avisar        # además manda los parlays de hoy por Telegram
 """
 import argparse
@@ -26,16 +26,17 @@ import envivo
 import historial
 import mercados
 import modelo
+import props_espn
 import props_odds
 from mercados import PICKS
 import perfiles
 import tarde
 import ufc
-from nucleo import (AQUI, B, BASE, BLOQUEO, CACHE, CASAS_PA, COPAS, DATOS, DEPORTE, DIAS_ES, INDIVIDUALES, LIGAS,
+from nucleo import (ACTIVOS, AQUI, B, BASE, BLOQUEO, CACHE, CASAS_PA, COPAS, DATOS, DEPORTE, DIAS_ES, INDIVIDUALES, LIGAS,
                     LIGAS_DOMESTICAS,
                     MESES_ES, MX, NCAA, SALIDA, VERSION_PARTIDO, a_mx, americano_de_decimal, calendario,
                     cargar_partido, casa_cubre, escribir_json, etiqueta_dia, get_json, leer_json, leer_momios,
-                    est_de, media, momio_pata, rasgos, ultimos_ids)
+                    deportes_activos, est_de, ligas_de, media, momio_pata, rasgos, ultimos_ids)
 
 N_PARTIDOS = 10  # historial por equipo
 HILOS = 4
@@ -350,7 +351,7 @@ def etiqueta_frio(k):
     return DEPORTE.get(resto, resto) + " (todo)" if tipo == "dep" else etiqueta_mercado(resto)
 
 
-def resumen_correccion(cal, todos, juegos, ahora):
+def resumen_correccion(cal, todos, juegos, ahora, deportes=None):
     """Cuánto movió la corrección lo que viene (por deporte) y qué tipos de apuesta castiga o premia."""
     if not cal.activo:
         return {"activo": False, "n": cal.n, "min": calibrar.MIN_CALIFICADAS}
@@ -364,7 +365,8 @@ def resumen_correccion(cal, todos, juegos, ahora):
         d[1] += p["est0"]
         d[2] += p["est"]
     puntos = lambda b: round((1 / (1 + math.exp(-(math.log(3) + b))) - 0.75) * 100)  # efecto sobre un 75%
-    tipos = [{"tipo": etiqueta_mercado(k), "pts": puntos(b)} for k, b in cal.efectos("mer:", 0.15)]
+    tipos = [{"tipo": etiqueta_mercado(k), "pts": puntos(b)} for k, b in cal.efectos("mer:", 0.15)
+             if not deportes or k.split(":")[0] in deportes]  # sin los deportes apagados
     cats = [{"tipo": historial.NOMBRES_CAT.get(k, k), "pts": puntos(b)} for k, b in cal.efectos("cat:", 0.1)]
     return {"activo": True, "n": cal.n,
             "por_dep": [{"dep": d, "n": v[0], "antes": round(v[1] / v[0], 3), "ahora": round(v[2] / v[0], 3)}
@@ -400,7 +402,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dias", type=int, default=0, help="mínimo de días a revisar en todos los deportes "
                     "(si no, usa dias_por_deporte de datos/config.json)")
-    ap.add_argument("--ligas", default=",".join(LIGAS), help="ligas separadas por coma")
+    ap.add_argument("--ligas", default="", help="ligas separadas por coma (si no, las de los deportes prendidos: "
+                    + ", ".join(DEPORTE[t] for t in ACTIVOS) + ")")
     ap.add_argument("--no-abrir", action="store_true")
     ap.add_argument("--avisar", action="store_true", help="manda los parlays de hoy por Telegram")
     ap.add_argument("--publico", action="store_true",
@@ -410,8 +413,10 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-    ligas = [l for l in args.ligas.split(",") if l in LIGAS]
     cfg = cargar_config()
+    # deportes prendidos (nucleo.ACTIVOS): NBA, NFL, NHL y fútbol. Con --ligas se puede pedir otra cosa a mano.
+    ligas = [l for l in args.ligas.split(",") if l in LIGAS] or ligas_de(deportes_activos(cfg))
+    activos = [t for t in DEPORTE if t in {LIGAS[l][2] for l in ligas}]
     usar_pa = bool(cfg.get("pago_anticipado", True))
     ahora = datetime.now(MX)
     print(f"Asistente de parlays · {ahora:%d/%m/%Y %H:%M}")
@@ -458,6 +463,15 @@ def main():
     except Exception as e:
         print(f"   (árbitros football-data: {e})")
         arb_fd = {}
+
+    # ---- momios reales de DraftKings para las apuestas de jugador (props_espn). Si falla, todo sigue con ≈.
+    try:
+        dk = props_espn.bajar(juegos, ahora)
+    except Exception as e:
+        print(f"   (momios de {props_espn.CASA}: {e})")
+        dk = {}
+    mercados.LINEAS_REALES = props_espn.lineas(dk)
+    n_dk, sin_linea, juegos_dk = 0, 0, 0
 
     print("5/6 Calculando candados, joyitas y combinadas…")
     todos, combos = [], []
@@ -510,6 +524,12 @@ def main():
             fr = (lambda s, pos, f=f_otro, o=g[otro]["id"]: f(o, s, pos)) if f_otro else None
             picks += mercados.mercados_jugadores(g, lado, recs[lado], idx, fr)
             picks += mercados.joyitas_jugadores(g, lado, recs[lado], les_por_lado[lado])
+        try:  # precio real, probabilidad de la casa y líneas alternas (antes del matchup y de la corrección)
+            a, b = props_espn.aplicar(dk.get(g["id"]), picks)
+        except Exception as e:
+            print(f"   (momios de {props_espn.CASA} en {g['id']}: {e})")
+            a, b = 0, 0
+        n_dk, sin_linea, juegos_dk = n_dk + a, sin_linea + b, juegos_dk + bool(a)
         picks += mercados.joyitas_matchup(picks)
         modelo.aplicar(g, picks)  # momio estimado de la casa para lo que ESPN no trae
         for p in picks:  # el Pago Anticipado solo cuenta si tu casa lo tiene en ese deporte
@@ -520,6 +540,10 @@ def main():
             combos += mercados.combinadas(g, lado, recs[lado], picks)
         g["picks"] = [p["id"] for p in picks]
         todos += picks
+
+    if n_dk:
+        print(f"   Momios reales de {props_espn.CASA}: {n_dk} apuestas de jugador en {juegos_dk} partidos"
+              + (f" ({sin_linea} líneas que la casa no ofrece quedaron fuera de candados y parlays)" if sin_linea else ""))
 
     # ---- UFC (peleadores, no equipos: su propio módulo)
     if "ufc" in ligas:
@@ -536,12 +560,20 @@ def main():
     # ---- corrección con el historial (calibrar.py): la historia sola se pasaba ~10 puntos.
     # Primero se califica lo que ya terminó, para aprender también de lo de ayer.
     n_cal = historial.calificar(ahora)
+    try:  # y todo lo demás que salió en la página (para el registro de apuestas de cada quien)
+        n_vistos = historial.calificar_vistos(ahora)
+    except Exception as e:
+        print(f"   (resultados de la página: {e})")
+        n_vistos = 0
     cal = calibrar.Calibrador(historial.calificadas(), ahora)
     mercados.CAL = cal if cal.activo else None
     # examen sin trampa: lo que habría dicho de cada día sabiendo solo lo de antes. De ahí salen los deportes y
     # tipos de apuesta "fríos" (la app se sigue pasando aun ya corregida): esos no entran a los parlays.
     examen = calibrar.prueba_adelante(historial.calificadas()) if cal.activo else []
-    mercados.FRIOS = calibrar.frios(examen)
+    # (el historial conserva lo de los deportes apagados y la corrección sigue aprendiendo de eso, pero ya no se avisa)
+    mercados.FRIOS = {k: v for k, v in calibrar.frios(examen).items() if k.split(":")[1] in activos}
+    # techo de lo que no trae momio real: lo que el examen marcó en 80%+ y de verdad pegó
+    cal.techo = calibrar.techos(examen) if examen else {}
     for p in todos:
         if mercados.es_frio(p):
             p["frio"] = True
@@ -550,6 +582,7 @@ def main():
     f_pa = historial.factor_pa()  # el Pago Anticipado también: lo que de verdad salva
     for p in todos:
         if p.get("pa"):
+            p["pa"]["extra0"] = p["pa"]["extra"]  # lo que sumaba antes del factor (historial.factor_pa lo usa)
             p["pa"]["extra"] = round(p["pa"]["extra"] * f_pa, 3)
         mercados.corregir(p)
     if cal.activo:
@@ -557,6 +590,9 @@ def main():
               f" Pago Anticipado ×{f_pa}")
         if mercados.FRIOS:
             print("   Fuera de los parlays por fríos: " + ", ".join(etiqueta_frio(k) for k in mercados.FRIOS))
+        if cal.techo:
+            print("   Techo sin momio real: " + " · ".join(f"{'jugador' if k == 'jug' else 'equipo'} {v:.0%}"
+                                                          for k, v in cal.techo.items()))
 
     # ---- candados
     candados = mercados.mejor_por_familia(todos, mercados.cumple_candado)
@@ -664,9 +700,9 @@ def main():
     for p in mercados.mejor_por_familia([p for p in todos if p.get("sombra")], lambda p: True):
         cats.setdefault(p["id"], set()).add(f"sombra:{p['sombra']}")
     historial.guardar([(PICKS[i], c) for i, c in cats.items()], J, parlays_hoy, ahora)
-    resumen = historial.resumen(usar_pa)
+    resumen = historial.resumen(usar_pa, activos)
     mostrados = list({p["id"]: p for p in cand_final + joy_final + pool}.values())
-    resumen["correccion"] = resumen_correccion(cal, mostrados, juegos, ahora)
+    resumen["correccion"] = resumen_correccion(cal, mostrados, juegos, ahora, activos)
     resumen["correccion"]["pa"] = f_pa
     if examen:  # qué tan atinada sale la probabilidad con apuestas que el ajuste no había visto
         resumen["correccion"]["examen"] = {
@@ -699,6 +735,16 @@ def main():
         usados |= set(g["picks"])
     for i, c in enumerate(combos):
         c["id"] = f"c{i}"
+
+    for i in usados:  # firma de cada apuesta: con ella la página califica lo que alguien registró en su cel
+        PICKS[i]["k"] = historial.firma(historial.clave(PICKS[i]))
+    try:
+        historial.apuntar_vistos([PICKS[i] for i in usados], J, ahora)
+    except Exception as e:
+        print(f"   (no pude apuntar lo de la página: {e})")
+    reales = [PICKS[i] for i in usados if PICKS[i].get("casa_prop") == props_espn.CASA]
+    props_reales = {"n": len(reales), "juegos": len({p["juego"] for p in reales}), "casa": props_espn.CASA,
+                    "hora": f"{ahora:%H:%M}"}
 
     cortos = sorted({g[l]["abbr"] for g in juegos for l in ("L", "V") if g[l]["n_hist"] < 5})
     aviso = ""
@@ -735,7 +781,9 @@ def main():
         "combos": combos,
         "aviso": aviso,
         "odds_txt": odds_txt or "",
-        "deportes": DEPORTE,
+        "props_reales": props_reales,
+        "res": historial.resultados(ahora),
+        "deportes": {t: DEPORTE[t] for t in activos},
         "config": {"casa": cfg.get("casa") or "Playdoit", "pa": usar_pa, "tope": cfg.get("tope_mensual") or 0,
                    "casas_pa": CASAS_PA, "odds_api": bool(cfg.get("odds_api_key")),
                    "telegram": bool(cfg.get("telegram_token"))},
@@ -777,7 +825,8 @@ def main():
             print(f"   (versión para la gente: {e})")
     print(f"   Perfiles: {len(equipos)} equipos · {len(jugadores)} jugadores · {len(tablas)} tablas")
     print(f"\nListo: {len(juegos)} partidos · {len(vivos)} en vivo · {len(cand_final)} candados · "
-          f"{len(joy_final)} joyitas · {len(combos)} combinadas · {n_cal} apuestas calificadas")
+          f"{len(joy_final)} joyitas · {len(combos)} combinadas · {n_cal} apuestas calificadas"
+          + (f" (+{n_vistos} de todo lo que salió en la página)" if n_vistos else ""))
 
     if args.avisar:
         joyas_hoy = [p for p in joy_final if a_mx(J[p["juego"]]["fecha"]).date() == ahora.date()]

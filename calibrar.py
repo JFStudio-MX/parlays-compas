@@ -5,7 +5,9 @@ La probabilidad que sale de la historia (est0) se pasaba ~10 puntos: elegir la l
 también elige la suerte, y eso no se repite. Con todo lo ya calificado se ajustan dos regresiones logísticas:
 
 1. Apuestas SIN momio de la casa (props, córners, tarjetas, Súper PA):
-       logit(real) = a + b·logit(est0) + deporte + mercado + fuente + categoría
+       logit(real) = a + b·logit(est0) + b2·max(0, logit(est0) − logit(75%)) + deporte + mercado + fuente + categoría
+   b2 es un "codo": deja que la curva se doble arriba de 75% (lo que la app marcaba en 80–90% pegó 78%, y lo de
+   90%+ pegó 79%) sin aplastar todo en un mismo número. Encima va un techo medido (techos()).
 2. Apuestas CON momio de la casa (real, o el que debería dar según ganador y total):
        logit(real) = logit(casa) + h_a + h_w·(logit(est0) − logit(casa)) + deporte + mercado + fuente + categoría
    Parte de lo que dice la casa (h_a = h_w = 0) y solo se aleja si el historial demuestra que la historia
@@ -33,6 +35,10 @@ VIDA_MEDIA = 30         # días: lo de hace un mes pesa la mitad
 VIG_REAL = 1.045        # lo que trae de más la probabilidad de un momio real de un solo lado
 TOPE_EQUIPO = 0.87      # apuestas de equipo sin momio real: lo que salía en 90%+ pegó 82% (prueba hacia adelante)
 TOPE = 0.95
+CODO = 0.75             # arriba de aquí la regresión sin casa puede doblarse (b2)
+TECHO_MIN_N = 50        # apuestas del examen en 80%+ para creerle a su tasa; con menos manda el punto de partida
+TECHO_PRIOR = (20, 25)  # punto de partida del techo: 80% con el peso de 25 apuestas
+TECHO_RANGO = {"jug": (0.76, 0.86), "eq": (0.78, TOPE_EQUIPO)}  # límites del techo de lo que no trae momio real
 BINARIAS = {"gol", "td", "tar", "pto", "ptd"}
 PRIORIDAD = ("candado", "casi_candado")
 
@@ -104,7 +110,8 @@ def _rasgos(est0, deporte, regla, real, clase, cat, pc):
         x = {"h_a": 1.0, "h_w": _logit(est0) - _logit(pc)}
         x.update({"h_" + k: v for k, v in grupos.items()})
         return x, _logit(pc)
-    return {"a": 1.0, "b": _logit(est0), **grupos}, 0.0
+    z = _logit(est0)
+    return {"a": 1.0, "b": z, "b2": max(0.0, z - _logit(CODO)), **grupos}, 0.0
 
 
 def _castigo(k):
@@ -190,15 +197,20 @@ class Calibrador:
         self.n = len(filas)
         self.activo = self.n >= MIN_CALIFICADAS
         self.beta = _ajustar(filas) if self.activo else {}
+        self.techo = {}  # techos(examen): lo pone parlays.py; en la prueba hacia adelante se queda vacío
 
     def prob(self, p, cat="pool"):
         """Probabilidad corregida de un pick (usa p['est0'], lo que dice la historia sola)."""
         est0 = p.get("est0", p["est"])
         if not self.activo:
-            return est0
+            return min(est0, p.get("tope") or 1.0)
         x, o = _rasgos(est0, p["deporte"], p["regla"], p.get("real"), p["clase"], cat, casa(p))
         z = o + sum(self.beta.get(k, 0.0) * v for k, v in x.items())
-        tope = TOPE_EQUIPO if p["clase"] == "equipo" and not p.get("real") else TOPE
+        tope = TOPE
+        if not p.get("real"):  # con momio real manda la casa: un -900 sí pega 88%
+            tope = min(TOPE_EQUIPO if p["clase"] == "equipo" else TOPE, self.techo.get(fuente(False, p["clase"]), TOPE))
+        if p.get("tope"):  # freno propio del pick: la línea principal de la casa cuando no publica precio (props_espn)
+            tope = min(tope, p["tope"])
         return round(min(tope, max(0.03, _sig(z))), 3)
 
     def efectos(self, prefijo, minimo=0.15):
@@ -236,6 +248,26 @@ def prueba_adelante(registros, dias=21):
             p = dict(r)
             p.setdefault("est0", r["est"])
             out.append((r, c.prob(p, categoria(r.get("cats")))))
+    return out
+
+
+def techos(examen):
+    """Techo de probabilidad para lo que NO trae momio real de la casa, medido en el examen: de lo que SÍ se
+    mostró y la app habría marcado en 80% o más, cuánto pegó de verdad (más un error estándar de margen).
+    Sin precio de la casa, escoger "lo más seguro de todo" también escoge la suerte: en la nube, del 3 al 20
+    de dic, lo mostrado en 80–90% pegó 78% y lo de 90%+ pegó 79%. Se mide en cada corrida, así que si un día
+    lo de arriba vuelve a pegar lo que dice, el techo sube solo.
+    -> {"jug": 0.81, "eq": 0.84}"""
+    out = {}
+    g0, n0 = TECHO_PRIOR
+    visible = lambda r: any(not c.startswith("sombra:") for c in r.get("cats") or [])
+    for fue, (lo, hi) in TECHO_RANGO.items():
+        ys = [r["estado"] == "gano" for r, p in examen
+              if p >= 0.80 and visible(r) and fuente(r.get("real"), r.get("clase")) == fue]
+        n, g = len(ys), sum(ys)
+        tasa = (g + g0) / (n + n0)
+        se = math.sqrt(tasa * (1 - tasa) / (n + n0)) if n >= TECHO_MIN_N else 0.0
+        out[fue] = round(min(hi, max(lo, tasa + se)), 3)
     return out
 
 

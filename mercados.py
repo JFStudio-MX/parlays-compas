@@ -22,6 +22,9 @@ def nuevo_pick(**kw):
 # Corrección con el historial (calibrar.Calibrador). parlays.py la pone; sin ella todo queda como antes.
 CAL = None
 FRIOS = {}  # calibrar.frios(): deportes y tipos de apuesta que no entran a los parlays (parlays.py lo pone)
+# Líneas principales de DraftKings por jugador (props_espn.lineas): {(partido, pid, stat): {x, ...}}. Con eso la app
+# también evalúa la línea que de verdad da la casa (22.5 puntos) y no solo sus escalones fijos (20, 25…).
+LINEAS_REALES = {}
 # Pago Anticipado: cada cuánto un equipo llega a la ventaja y NO gana. Medido el 2 dic 2026 en los 4,111
 # partidos guardados (cache/partidos): fútbol 129 de 5,410 · NHL 8 de 438 · NFL/NCAA 9 de 1,072 · NBA 8 de 1,128.
 PA_BASE = {"futbol": 0.024, "nhl": 0.018, "nfl": 0.008, "nba": 0.007}
@@ -448,7 +451,8 @@ def mercados_jugadores(j, lado, recs, lesion_ids, factor_rival=None):
                 continue
             med = statistics.median(serie)
             fr = factor_rival(stat, pos) if factor_rival else None
-            for x in ladder:
+            reales = LINEAS_REALES.get((j["id"], pid, stat)) if stat not in BINARIAS else None
+            for x in (sorted(set(ladder) | set(reales)) if reales else ladder):
                 hits = sum(v >= x for v in serie)
                 n = len(serie)
                 if hits / n < 0.6:
@@ -608,7 +612,10 @@ MOMIO_MIN_CANDADO = -350  # más abajo que esto paga muy poco, y esas líneas ta
 
 
 def linea_sin_mercado(p):
-    """Líneas que casi nunca ofrece la casa (Playdoit no da 0.5 tiros de muchos jugadores): no van de candado."""
+    """Líneas que casi nunca ofrece la casa (Playdoit no da 0.5 tiros de muchos jugadores) o que DraftKings no
+    trae para ese jugador aunque sí lo tenga en esa estadística (sin_linea, props_espn): no van de candado."""
+    if p.get("sin_linea"):
+        return True
     return p.get("deporte") == "futbol" and p.get("stat") in ("tir", "tap") and p.get("orden") == 1
 
 
@@ -749,7 +756,7 @@ def es_frio(p):
 def pool_parlays(todos):
     """Patas candidatas para los parlays armados (en la página se arman al abrirla).
     - De equipo: solo con momio real de la casa (pago exacto).
-    - De jugador: se cumplieron 80%+ (momio aproximado ≈ o real si hay clave de The Odds API);
+    - De jugador: se cumplieron 80%+ (momio real de DraftKings si la casa trae esa línea; si no, aproximado ≈);
       la mejor línea por jugador y stat, y un escalón más fácil para la escalera.
     - Nada de los deportes o tipos de apuesta fríos (es_frio)."""
     equipo = [p for p in todos if p["clase"] == "equipo" and p["n"] >= 12 and not es_frio(p)

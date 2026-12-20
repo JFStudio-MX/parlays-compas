@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Historial: guarda lo que recomendó la página, lo califica solo cuando terminan los partidos
 y lleva tus apuestas (las que registras en la página o que me pasas por el chat)."""
+import hashlib
 import json
 from datetime import timedelta
 
@@ -12,11 +13,19 @@ HIST = DATOS / "historial.json"                # picks recomendados: clave -> re
 SUGERIDOS = DATOS / "parlays_sugeridos.json"   # parlays armados del día: clave -> registro
 APUESTAS = DATOS / "apuestas.json"             # TUS apuestas (las escribe la página o Claude)
 ESTADO_AP = DATOS / "apuestas_estado.json"     # calificación automática de tus apuestas
+VISTOS = DATOS / "vistos.json"                 # TODO lo que salió en la página: partido -> {firma: regla}, por calificar
+RESULTADOS = DATOS / "resultados.json"         # y cómo quedó: firma -> [g / p / a / P, día del partido]
 VERSION_ARMADOR = 2   # 2 = "probabilidad primero" (2 dic 2026); lo anterior no trae versión
 
 
 def clave(p):
     return f"{p['juego']}|{json.dumps(p['regla'], sort_keys=True)}"
+
+
+def firma(k):
+    """Firma corta y estable de una apuesta (su clave: partido + regla). Va en cada pick de la página (p.k) y en
+    resultados(), para que cada quien pueda calificar en su cel lo que registró."""
+    return hashlib.blake2s(k.encode("utf-8"), digest_size=6).hexdigest()
 
 
 def nombre_partido(j):
@@ -41,14 +50,22 @@ def guardar(picks_cats, juegos, parlays_hoy, ahora):
         viejo = h.get(k)
         if viejo and viejo["estado"] != "pendiente":
             continue
+        # m0: el primer momio real con el que se mostró. "momio" se va actualizando hasta que empieza el partido
+        # (queda el de cierre), así que con los dos se puede medir si la app le gana al precio de cierre.
+        m0 = (viejo or {}).get("m0")
+        if m0 is None and p.get("real"):
+            m0 = p.get("momio")
         h[k] = {**info_juego(j), "clave": k, "texto": p["texto"], "deporte": p["deporte"], "clase": p["clase"],
                 "est": p["est"], "est0": p.get("est0", p["est"]), "est_pa": (p.get("pa") or {}).get("est"),
-                "momio": p.get("momio"), "m_est": p.get("m_est"), "p_mkt": p.get("p_mkt"),
+                "momio": p.get("momio"), "m0": m0, "m_est": p.get("m_est"), "p_mkt": p.get("p_mkt"),
                 "real": p.get("real"), "regla": p["regla"], "estado": "pendiente",
                 # para que la corrección pueda aprender de más cosas cuando haya suficientes
+                # (est_h: lo que decía la historia sola en las apuestas de jugador con momio real;
+                #  pa_extra0: lo que sumaba el Pago Anticipado antes de aplicarle factor_pa)
                 "ras": {"n": p.get("n"), "hits": p.get("hits"), "h5": p.get("h5"), "n5": p.get("n5"),
                         "lado": p.get("lado"), "exig": p.get("exig"), "alerta": bool(p.get("alerta")),
-                        "pa_extra": (p.get("pa") or {}).get("extra")},
+                        "pa_extra": (p.get("pa") or {}).get("extra"), "pa_extra0": (p.get("pa") or {}).get("extra0"),
+                        "est_h": p.get("est_h")},
                 "cats": sorted(set(cats) | set((viejo or {}).get("cats", []))),
                 "creado": (viejo or {}).get("creado") or ahora.isoformat()}
     escribir_json(HIST, h)
@@ -73,6 +90,17 @@ def guardar(picks_cats, juegos, parlays_hoy, ahora):
 
 # --------------------------------------------------------------------------- calificar
 
+def _empate_en_linea(regla, v, base):
+    """Cayó exacto en una línea entera (hándicap -3 y gana por 3; total 220 y quedan 220): la casa devuelve la
+    apuesta, no la cobra. El ganador en fútbol no entra: ahí el empate es otro resultado y sí se pierde."""
+    if regla.get("k") != "eq" or regla.get("op") not in (">", "<") or v is None:
+        return False
+    x = regla.get("x")
+    if x is None or float(x) != int(x) or v != x:
+        return False
+    return x != 0 or (regla.get("m") == "margen" and base != "futbol")
+
+
 def _calificar_regla(r, ahora, recs):
     """Estado de una apuesta: pendiente / gano / perdio / anulada / sin_dato (+ si pegó el Pago Anticipado)."""
     if a_mx(r["fecha"]) > ahora - timedelta(hours=2, minutes=30):
@@ -90,6 +118,8 @@ def _calificar_regla(r, ahora, recs):
     if not rec:
         return ("sin_dato" if a_mx(r["fecha"]) < ahora - timedelta(days=4) else "pendiente"), None, False
     ok, v = evaluar_regla(r["regla"], rec, r["base"])
+    if ok is False and _empate_en_linea(r["regla"], v, r["base"]):
+        return "anulada", v, False  # antes contaba como perdida
     pa = es_ganador(r["regla"]) and r["tipo"] in PA_UMBRAL and pago_anticipado(r["regla"], rec, r["base"], r["tipo"])
     return ("anulada" if ok is None else ("gano" if ok else "perdio")), v, pa
 
@@ -136,6 +166,60 @@ def calificar(ahora):
     return n
 
 
+# ----- todo lo que sale en la página (aunque no sea candado ni joyita): solo su regla y luego su resultado.
+# El historial de arriba guarda ~1 de cada 10 apuestas de la página (las que la app recomienda); con esto, la
+# pata que alguien registre en su cel se califica sola sea la que sea, sin engordar el historial ni la corrección.
+
+def _escribir_compacto(ruta, datos):
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_suffix(".tmp")
+    tmp.write_text(json.dumps(datos, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    tmp.replace(ruta)
+
+
+def _letra(estado, pa):
+    return "g" if estado == "gano" else "a" if estado == "anulada" else ("P" if pa else "p")
+
+
+def apuntar_vistos(picks, juegos, ahora):
+    """Apunta la regla de cada apuesta que sale en la página, mientras su partido no haya empezado."""
+    v = leer_json(VISTOS, {})
+    for p in picks:
+        j = juegos.get(p["juego"])
+        if not j or not p.get("regla") or a_mx(j["fecha"]) <= ahora:
+            continue
+        g = v.setdefault(j["id"], {"r": {}})
+        g.update(info_juego(j))  # por si le movieron la hora
+        g["r"][firma(clave(p))] = p["regla"]
+    _escribir_compacto(VISTOS, v)
+
+
+def calificar_vistos(ahora, dias=12):
+    """Califica lo apuntado de los partidos que ya terminaron y se queda solo con el resultado."""
+    v, res = leer_json(VISTOS, {}), leer_json(RESULTADOS, {})
+    recs, n = {}, 0
+    for juego, g in list(v.items()):
+        if a_mx(g["fecha"]) > ahora - timedelta(hours=2, minutes=30):
+            continue
+        quedan = {}
+        for f, regla in g["r"].items():
+            e, _, pa = _calificar_regla({**g, "regla": regla}, ahora, recs)
+            if e == "pendiente":
+                quedan[f] = regla
+            elif e != "sin_dato":
+                res[f] = [_letra(e, pa), g["fecha"][:10]]
+                n += 1
+        if quedan:
+            g["r"] = quedan
+        else:
+            del v[juego]
+    limite = (ahora - timedelta(days=dias)).date().isoformat()
+    res = {f: x for f, x in res.items() if x[1] >= limite}
+    _escribir_compacto(VISTOS, v)
+    _escribir_compacto(RESULTADOS, res)
+    return n
+
+
 def calificadas():
     """Lo ya calificado (ganó/perdió), para la corrección (calibrar.py)."""
     return [r for r in leer_json(HIST, {}).values() if r["estado"] in ("gano", "perdio")]
@@ -156,7 +240,9 @@ def factor_pa():
     """Cuánto del Pago Anticipado que suma la app de verdad se cobra: lo que salvó entre lo que decía que
     salvaría (con un 'prior' de 3 salvadas para no brincar con pocos datos)."""
     rs = [r for r in calificadas() if r.get("est_pa") and r["est_pa"] > r["est"]]
-    esperado = sum(r["est_pa"] - r["est"] for r in rs)
+    # Lo que la app decía que salvaría ANTES de multiplicarlo por este mismo factor (pa_extra0, desde el 20 dic).
+    # Con lo ya multiplicado (est_pa - est) el factor se corregía a sí mismo y se quedaba a medias.
+    esperado = sum((r.get("ras") or {}).get("pa_extra0") or (r["est_pa"] - r["est"]) for r in rs)
     salvadas = sum(1 for r in rs if r["estado"] == "perdio" and r.get("pa"))
     return round(min(1.5, max(0.2, (salvadas + 3) / (esperado + 3))), 3)
 
@@ -195,9 +281,12 @@ NOMBRES_CAT = {"candado": "Candados", "joyita:valor": "Joyitas · valor", "joyit
                "pool": "Patas de parlay", "derecha": "Derechas (ganador con valor)"}
 
 
-def resumen(usar_pa=True):
+def resumen(usar_pa=True, deportes=None):
+    """deportes: los prendidos. Lo de un deporte apagado (NCAA, UFC) se queda guardado en el historial,
+    pero no cuenta en los números de la página (los parlays armados de antes sí se quedan como fueron)."""
     h = leer_json(HIST, {})
-    todas = [r for r in h.values() if r["estado"] in ("gano", "perdio")]
+    cuenta = lambda r: not deportes or r["deporte"] in deportes
+    todas = [r for r in h.values() if r["estado"] in ("gano", "perdio") and cuenta(r)]
     cal = [r for r in todas if visible(r)]
     # joyitas en sombra: la corrección las apagó; aquí se ve si la historia sola sí atinaba
     obs = {}
@@ -267,7 +356,7 @@ def resumen(usar_pa=True):
     for r in cal:
         por_mer.setdefault(calibrar.mercado(r["regla"], r["deporte"]), []).append(r)
     por_mercado = [{"k": k, **_grupo(rs)} for k, rs in sorted(por_mer.items(), key=lambda kv: -len(kv[1])) if len(rs) >= 15]
-    recientes = sorted([r for r in h.values() if r["estado"] in ("gano", "perdio", "anulada") and visible(r)],
+    recientes = sorted([r for r in h.values() if r["estado"] in ("gano", "perdio", "anulada") and visible(r) and cuenta(r)],
                        key=lambda r: r["fecha"], reverse=True)[:80]
     return {
         "observacion": [{"cat": NOMBRES_CAT.get(c, c), "n": len(rs), "g": sum(r["estado"] == "gano" for r in rs),
@@ -283,11 +372,24 @@ def resumen(usar_pa=True):
         "parlays": pls[:40],
         "por_parlay": [{"nombre": k, "v": v_, **v} for (k, v_), v in sorted(por_pl.items(), key=lambda kv: -kv[0][1])],
         "por_mercado": por_mercado,
-        "pendientes": sum(1 for r in h.values() if r["estado"] == "pendiente"),
+        "pendientes": sum(1 for r in h.values() if r["estado"] == "pendiente" and cuenta(r)),
         "recientes": [{"texto": r["texto"], "partido": r["partido"], "fecha": r["fecha"], "estado": r["estado"],
                        "valor": r.get("valor"), "est": r["est"], "momio": r.get("momio"), "pa": r.get("pa"),
                        "deporte": r["deporte"]} for r in recientes],
     }
+
+
+def resultados(ahora, dias=12):
+    """Lo ya calificado de los últimos días, para que cada quien califique en su cel las apuestas que registró:
+    {firma: "g" ganó · "p" perdió · "a" anulada · "P" perdió, pero llegó a la ventaja del Pago Anticipado}.
+    Junta lo del historial (lo recomendado) con todo lo demás que salió en la página (calificar_vistos)."""
+    desde = ahora - timedelta(days=dias)
+    out = {f: x[0] for f, x in leer_json(RESULTADOS, {}).items()}
+    for r in leer_json(HIST, {}).values():
+        e = r["estado"]
+        if e in ("gano", "perdio", "anulada") and a_mx(r["fecha"]) >= desde:
+            out[firma(r["clave"])] = _letra(e, r.get("pa"))
+    return out
 
 
 def apuestas_y_estado():

@@ -69,6 +69,23 @@ LIGAS_DOMESTICAS = ["eng.1", "esp.1", "ita.1", "ger.1", "fra.1", "por.1", "ned.1
 BASE = {"nba": "nba", "ncaab": "nba", "nfl": "nfl", "ncaaf": "nfl", "nhl": "nhl", "futbol": "futbol", "ufc": "ufc"}
 DEPORTE = {"nba": "NBA", "nfl": "NFL", "nhl": "NHL", "futbol": "Fútbol", "ncaab": "NCAA Básquet",
            "ncaaf": "NCAA Americano", "ufc": "UFC"}
+# Deportes que cubre la app. Desde el 20 dic 2026 solo estos cuatro: NCAA básquet, NCAA americano y UFC quedaron
+# apagados porque aquí no se les apuesta (todo su código sigue aquí). Para regresar uno, agrégalo a esta lista
+# (o, solo en tu compu, pon "deportes": ["nba", "nfl", "nhl", "futbol", "ufc"] en datos/config.json).
+ACTIVOS = ("nba", "nfl", "nhl", "futbol")
+
+
+def deportes_activos(cfg=None):
+    """Los deportes prendidos, en el orden de DEPORTE."""
+    pedidos = (cfg or {}).get("deportes") or ACTIVOS
+    return [t for t in DEPORTE if t in pedidos]
+
+
+def ligas_de(deportes):
+    """Las ligas de ESPN de esos deportes."""
+    return [liga for liga, (_, _, tipo) in LIGAS.items() if tipo in deportes]
+
+
 # Pago Anticipado ("a ganar", apuesta antes del partido): ventaja que lo da por ganado aunque luego pierda
 PA_UMBRAL = {"nba": 20, "nfl": 17, "nhl": 3, "futbol": 2}
 # Qué deportes tienen PA en cada casa (fuentes en LEEME.md). Stake: sus reglas no están claras, no se cuenta.
@@ -228,6 +245,26 @@ def sin_vig(*momios):
         return [None] * len(ps)
     s = sum(ps)
     return [p / s for p in ps]
+
+
+def sin_vig_pot(*momios):
+    """Probabilidades sin la comisión de la casa por el método de POTENCIA: p_i = q_i ** k, con la k que hace
+    que sumen 1. El reparto parejo de sin_vig() le quita de más al favorito (a un -300 / +220 lo deja en 70.6 %;
+    este, en 72.6 %), y casi todo lo que sugiere la app son favoritos. -> (lista de probabilidades, k)."""
+    qs = [prob_momio(a) if a else None for a in momios]
+    if any(q is None for q in qs):
+        return [None] * len(qs), None
+    s = sum(qs)
+    if s <= 1.0:  # sin comisión (o error de la casa): no hay nada que quitar
+        return [q / s for q in qs], 1.0
+    lo, hi = 1.0, 12.0
+    for _ in range(50):
+        k = (lo + hi) / 2
+        if sum(q ** k for q in qs) > 1.0:
+            lo = k
+        else:
+            hi = k
+    return [q ** hi for q in qs], hi
 
 
 def media(xs):
