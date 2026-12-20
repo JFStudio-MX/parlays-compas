@@ -15,14 +15,14 @@ from nucleo import AQUI
 ITERACIONES = 310_000
 SALIDA_PUBLICA = AQUI / "publico" / "index.html"
 
-CANDADO = """<div id="candado" style="position:fixed;inset:0;z-index:100;background:#0b0d12;display:grid;place-items:center;padding:20px;font:15px/1.45 'Segoe UI',system-ui,-apple-system,Roboto,sans-serif;color:#e9ecf3">
+CANDADO = """<div id="candado" style="position:fixed;inset:0;z-index:100;background:#0c1016;display:grid;place-items:center;padding:20px;font:15px/1.45 Geist,'Segoe UI',system-ui,-apple-system,Roboto,sans-serif;color:#f3f6fa">
   <form id="cform" style="width:min(360px,100%);display:grid;gap:12px;text-align:center">
-    <div style="font-size:42px">🔒</div>
-    <div style="font-size:21px;font-weight:700">Parlays de los compas</div>
-    <div style="color:#8a93a8;font-size:13px">Pon la clave del grupo</div>
-    <input id="cclave" type="password" autocomplete="current-password" style="background:#1a1f2b;border:1px solid #272e40;border-radius:12px;padding:12px 14px;color:#e9ecf3;font-size:16px;text-align:center">
-    <button id="cboton" style="background:#ffc94d;color:#1d1500;border:0;border-radius:12px;padding:12px;font-weight:700;font-size:16px;cursor:pointer">Entrar</button>
-    <div id="cerr" style="color:#ff5c6c;font-size:13px;min-height:18px"></div>
+    <div style="display:flex;justify-content:center;align-items:center;gap:8px;font:italic 800 34px/1 'Barlow Condensed','Arial Narrow',Geist,sans-serif;letter-spacing:.01em"><svg aria-hidden="true" viewBox="0 0 32 32" width="37" height="35" fill="#ffcc59"><path fill-rule="evenodd" d="M8 3h16c6 0 8 4 6 10-1.8 5.3-5.2 8-11 8h-5l-2.5 8h-7l5-14h10q3 0 4-3c.5-1.7-.2-2.8-2.1-2.8H6z"/><path d="M2 11h6l-2 5H0z"/></svg>PARLAYS</div>
+    <div style="font-size:18px;font-weight:650">De los compas</div>
+    <label for="cclave" style="color:#abb7c8;font-size:14px">Pon la clave del grupo</label>
+    <input id="cclave" type="password" autocomplete="current-password" style="background:#161c25;border:1px solid #333e4c;border-radius:10px;min-height:48px;padding:12px 14px;color:#f3f6fa;font:inherit;font-size:16px;text-align:center">
+    <button id="cboton" style="background:#ffcc59;color:#211906;border:0;border-radius:10px;min-height:48px;padding:12px;font:inherit;font-weight:700;font-size:16px;cursor:pointer">Entrar</button>
+    <div id="cerr" role="status" style="color:#ff8490;font-size:13px;min-height:18px"></div>
   </form>
 </div>
 <script>
@@ -103,16 +103,16 @@ ARCHIVOS_APP = ("apple-touch-icon.png", "icono-192.png", "icono-512.png", "icono
 AVISO_JUEGO = ("Es una herramienta gratis de estadísticas. No es una casa de apuestas, no recibe dinero y nada de lo que "
                "sale aquí es garantía: casi todos los parlays se pierden. Si apuestas, que sea dinero que no te haga falta. "
                'Si se te sale de las manos, llama gratis a la Línea de la Vida: <a href="tel:8009112000" '
-               'style="color:#ffc94d;white-space:nowrap">800 911 2000</a> (24 horas).')
+               'style="color:#ffcc59;white-space:nowrap">800 911 2000</a> (24 horas).')
 
-PUERTA = """<div id="puerta" style="position:fixed;inset:0;z-index:100;overflow:auto;background:#0b0d12;display:grid;place-items:center;padding:20px;font:15px/1.5 Geist,'Segoe UI',system-ui,-apple-system,Roboto,sans-serif;color:#e9ecf3">
+PUERTA = """<div id="puerta" style="position:fixed;inset:0;z-index:100;overflow:auto;background:#0c1016;display:grid;place-items:center;padding:20px;font:15px/1.5 Geist,'Segoe UI',system-ui,-apple-system,Roboto,sans-serif;color:#f3f6fa">
   <div style="width:min(400px,100%);display:grid;gap:14px;text-align:center">
-    <div style="justify-self:center;width:76px;height:76px;border-radius:50%;border:3px solid #ffc94d;color:#ffc94d;display:grid;place-items:center;font-size:27px;font-weight:800">+18</div>
+    <div style="justify-self:center;width:76px;height:76px;border-radius:50%;border:3px solid #ffcc59;color:#ffcc59;display:grid;place-items:center;font:800 30px/1 'Barlow Condensed','Arial Narrow',Geist,sans-serif">+18</div>
     <div style="font-size:23px;font-weight:700">Solo para mayores de edad</div>
-    <div style="color:#aab2c5;font-size:14px">__AVISO__</div>
-    <button id="psi" style="background:#ffc94d;color:#1d1500;border:0;border-radius:12px;padding:13px;font:inherit;font-weight:700;font-size:16px;cursor:pointer">Tengo 18 años o más</button>
-    <button id="pno" style="background:none;color:#aab2c5;border:1px solid #272e40;border-radius:12px;padding:12px;font:inherit;cursor:pointer">Soy menor de edad</button>
-    <div id="perr" role="status" style="color:#ff8a96;font-size:13px;min-height:18px"></div>
+    <div style="color:#abb7c8;font-size:14px">__AVISO__</div>
+    <button id="psi" style="background:#ffcc59;color:#211906;border:0;border-radius:10px;min-height:48px;padding:13px;font:inherit;font-weight:700;font-size:16px;cursor:pointer">Tengo 18 años o más</button>
+    <button id="pno" style="background:none;color:#abb7c8;border:1px solid #333e4c;border-radius:10px;min-height:46px;padding:12px;font:inherit;cursor:pointer">Soy menor de edad</button>
+    <div id="perr" role="status" style="color:#ff8490;font-size:13px;min-height:18px"></div>
   </div>
 </div>
 <script>
@@ -145,7 +145,7 @@ if (yaDijo) entrar();
 </script>
 """
 
-PIE = """<footer style="max-width:1320px;margin:-90px auto 0;padding:0 20px calc(160px + env(safe-area-inset-bottom));color:#8a93a8;font-size:12.5px;line-height:1.5"><b style="color:#ffc94d">+18</b> · __AVISO__</footer>
+PIE = """<footer style="max-width:1320px;margin:-90px auto 0;padding:0 20px calc(160px + env(safe-area-inset-bottom));color:#abb7c8;font-size:12.5px;line-height:1.5"><b style="color:#ffcc59">+18</b> · __AVISO__</footer>
 """
 
 
