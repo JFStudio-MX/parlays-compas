@@ -3,6 +3,7 @@
 y lleva tus apuestas (las que registras en la página o que me pasas por el chat)."""
 import hashlib
 import json
+import math
 from datetime import timedelta
 
 import calibrar
@@ -16,6 +17,7 @@ ESTADO_AP = DATOS / "apuestas_estado.json"     # calificación automática de tu
 VISTOS = DATOS / "vistos.json"                 # TODO lo que salió en la página: partido -> {firma: regla}, por calificar
 RESULTADOS = DATOS / "resultados.json"         # y cómo quedó: firma -> [g / p / a / P, día del partido]
 VERSION_ARMADOR = 2   # 2 = "probabilidad primero" (2 dic 2026); lo anterior no trae versión
+DIAS_RES = 8          # días de resultados que viajan en la página (un sábado alcanza a calificarse el domingo siguiente)
 
 
 def clave(p):
@@ -55,17 +57,23 @@ def guardar(picks_cats, juegos, parlays_hoy, ahora):
         m0 = (viejo or {}).get("m0")
         if m0 is None and p.get("real"):
             m0 = p.get("momio")
+        # Si ya estaba guardada con precio real y en esta corrida llega sin él (la casa quitó ese mercado antes
+        # del partido), se conserva el último precio real: ese es el de cierre. Antes se borraba.
+        cierre = bool(viejo and viejo.get("real") and not p.get("real"))
+        fp = viejo if cierre else p
         h[k] = {**info_juego(j), "clave": k, "texto": p["texto"], "deporte": p["deporte"], "clase": p["clase"],
                 "est": p["est"], "est0": p.get("est0", p["est"]), "est_pa": (p.get("pa") or {}).get("est"),
-                "momio": p.get("momio"), "m0": m0, "m_est": p.get("m_est"), "p_mkt": p.get("p_mkt"),
-                "real": p.get("real"), "regla": p["regla"], "estado": "pendiente",
+                "momio": fp.get("momio"), "m0": m0, "m_est": p.get("m_est"), "p_mkt": fp.get("p_mkt"),
+                "real": fp.get("real"), "regla": p["regla"], "estado": "pendiente",
                 # para que la corrección pueda aprender de más cosas cuando haya suficientes
                 # (est_h: lo que decía la historia sola en las apuestas de jugador con momio real;
-                #  pa_extra0: lo que sumaba el Pago Anticipado antes de aplicarle factor_pa)
+                #  pa_extra0: lo que sumaba el Pago Anticipado antes de aplicarle factor_pa;
+                #  tope: el freno de la línea de la casa cuando viene sin precio, para que el examen lo respete)
                 "ras": {"n": p.get("n"), "hits": p.get("hits"), "h5": p.get("h5"), "n5": p.get("n5"),
                         "lado": p.get("lado"), "exig": p.get("exig"), "alerta": bool(p.get("alerta")),
                         "pa_extra": (p.get("pa") or {}).get("extra"), "pa_extra0": (p.get("pa") or {}).get("extra0"),
-                        "est_h": p.get("est_h")},
+                        "est_h": p.get("est_h") or (((viejo or {}).get("ras") or {}).get("est_h") if cierre else None),
+                        "tope": p.get("tope")},
                 "cats": sorted(set(cats) | set((viejo or {}).get("cats", []))),
                 "creado": (viejo or {}).get("creado") or ahora.isoformat()}
     escribir_json(HIST, h)
@@ -82,9 +90,10 @@ def guardar(picks_cats, juegos, parlays_hoy, ahora):
             if inicio and inicio <= ahora:
                 continue
         legs = pl["legs_picks"]
+        # decs: el pago de cada pata, para pagar bien el parlay si una se anula (la casa lo paga sin esa pata)
         s[k] = {"clave": k, "fecha": hoy, "nombre": pl["nombre"], "legs": [clave(q) for q in legs],
-                "textos": [q["texto"] for q in legs], "dec": pl["dec"], "prob": pl["prob"], "creado": ahora.isoformat(),
-                "v": VERSION_ARMADOR}
+                "textos": [q["texto"] for q in legs], "dec": pl["dec"], "decs": pl.get("decs"), "prob": pl["prob"],
+                "creado": ahora.isoformat(), "v": VERSION_ARMADOR}
     escribir_json(SUGERIDOS, s)
 
 
@@ -124,9 +133,10 @@ def _calificar_regla(r, ahora, recs):
     return ("anulada" if ok is None else ("gano" if ok else "perdio")), v, pa
 
 
-def calificar(ahora):
+def calificar(ahora, recs=None):
+    """recs: partidos ya cargados en esta corrida ({(liga, id): partido}), para no leerlos dos veces."""
     h = leer_json(HIST, {})
-    recs, n = {}, 0
+    recs, n = ({} if recs is None else recs), 0
     for r in h.values():
         if r["estado"] != "pendiente":
             continue
@@ -194,10 +204,10 @@ def apuntar_vistos(picks, juegos, ahora):
     _escribir_compacto(VISTOS, v)
 
 
-def calificar_vistos(ahora, dias=12):
+def calificar_vistos(ahora, dias=DIAS_RES, recs=None):
     """Califica lo apuntado de los partidos que ya terminaron y se queda solo con el resultado."""
     v, res = leer_json(VISTOS, {}), leer_json(RESULTADOS, {})
-    recs, n = {}, 0
+    recs, n = ({} if recs is None else recs), 0
     for juego, g in list(v.items()):
         if a_mx(g["fecha"]) > ahora - timedelta(hours=2, minutes=30):
             continue
@@ -336,15 +346,26 @@ def resumen(usar_pa=True, deportes=None):
             fin = "gano"
         else:
             fin = "pendiente"
-        pls.append({"fecha": x["fecha"], "nombre": x["nombre"], "dec": x["dec"], "prob": x["prob"],
+        # Una pata anulada (el jugador no jugó, cayó exacto en la línea) no paga: la casa paga el parlay sin ella.
+        # Antes se pagaba completo, como si esa pata también hubiera pegado.
+        dec, nulas = x["dec"], sum(e == "anulada" for e in es)
+        if fin == "gano" and nulas:
+            decs = x.get("decs")
+            if nulas == len(es):
+                fin, dec = "anulada", 1.0  # se anuló todo: la casa regresa la apuesta
+            elif decs and len(decs) == len(es):
+                dec = round(math.prod(d for d, e in zip(decs, es) if e != "anulada"), 2)
+            else:  # los de antes del 20 dic no guardaron el pago de cada pata: se reparte parejo
+                dec = round(x["dec"] ** ((len(es) - nulas) / len(es)), 2)
+        pls.append({"fecha": x["fecha"], "nombre": x["nombre"], "dec": dec, "prob": x["prob"],
                     "textos": x["textos"], "legs": es, "estado": fin, "v": x.get("v", 1)})
-    hechos = [p for p in pls if p["estado"] != "pendiente"]
+    hechos = [p for p in pls if p["estado"] in ("gano", "perdio")]
     por_pl = {}
     for p in hechos:
         # los armados con la regla nueva se cuentan aparte de los de antes
         g = por_pl.setdefault((p["nombre"], p["v"]), {"n": 0, "g": 0, "neto": 0.0, "patas": 0, "patas_g": 0})
         g["n"] += 1
-        g["patas"] += len(p["legs"])
+        g["patas"] += sum(e != "anulada" for e in p["legs"])
         g["patas_g"] += sum(e in ("gano", "gano_pa") for e in p["legs"])
         if p["estado"] == "gano":
             g["g"] += 1
@@ -379,17 +400,23 @@ def resumen(usar_pa=True, deportes=None):
     }
 
 
-def resultados(ahora, dias=12):
-    """Lo ya calificado de los últimos días, para que cada quien califique en su cel las apuestas que registró:
-    {firma: "g" ganó · "p" perdió · "a" anulada · "P" perdió, pero llegó a la ventaja del Pago Anticipado}.
-    Junta lo del historial (lo recomendado) con todo lo demás que salió en la página (calificar_vistos)."""
+def resultados(ahora, dias=DIAS_RES):
+    """Lo ya calificado de los últimos días, para que cada quien califique en su cel las apuestas que registró.
+    Junta lo del historial (lo recomendado) con todo lo demás que salió en la página (calificar_vistos).
+    Va compacto, porque son miles y viajan en cada página: una cadena por resultado con las firmas pegadas
+    (12 caracteres cada una): {"g": ganó · "p": perdió · "a": anulada · "P": perdió, pero llegó a la ventaja del
+    Pago Anticipado}. La página lo abre en calificarLocales (plantilla.html)."""
     desde = ahora - timedelta(days=dias)
-    out = {f: x[0] for f, x in leer_json(RESULTADOS, {}).items()}
+    limite = desde.date().isoformat()
+    out = {f: x[0] for f, x in leer_json(RESULTADOS, {}).items() if x[1] >= limite}
     for r in leer_json(HIST, {}).values():
         e = r["estado"]
         if e in ("gano", "perdio", "anulada") and a_mx(r["fecha"]) >= desde:
             out[firma(r["clave"])] = _letra(e, r.get("pa"))
-    return out
+    grupos = {}
+    for f, letra in sorted(out.items()):
+        grupos.setdefault(letra, []).append(f)
+    return {letra: "".join(fs) for letra, fs in sorted(grupos.items())}
 
 
 def apuestas_y_estado():

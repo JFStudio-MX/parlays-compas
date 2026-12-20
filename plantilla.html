@@ -1145,7 +1145,11 @@ function porQue(p){
   const casa = p.mkt_est ? 'lo que debería dar la casa por el ganador y el total' : 'lo que da la casa';
   if (p.p_mkt) x.push(r >= p.p_mkt + .08 ? `la historia (${pct(r)}) le gana a ${casa} (${pct(p.p_mkt)})` : `${p.mkt_est ? 'la casa debería verlo' : 'la casa lo ve'} en ${pct(p.p_mkt)}`);
   if (p.pa && paActivo(p.deporte) && p.pa.extra >= .01) x.push(`con PA de ${CASA_SEL} sube a ${pct(p.pa.est)}`);
-  if (p.est0 != null && Math.abs(p.est0 - p.est) >= .04) x.push(`la historia sola decía ${pct(p.est0)}; corregida a ${pct(p.est)} con lo que ha pegado la app`);
+  if (p.est0 != null && Math.abs(p.est0 - p.est) >= .04) x.push(p.casa_prop
+    ? `la historia sola decía ${pct(p.est0)}; con el precio de ${p.casa_prop} queda en ${pct(p.est)}`
+    : p.tope != null && p.linea_casa != null && p.est >= p.tope - .001
+      ? `la historia sola decía ${pct(p.est0)}; con la línea de ${(D.props_reales || {}).casa || 'la casa'} en ${p.linea_casa} queda en ${pct(p.est)}`
+      : `la historia sola decía ${pct(p.est0)}; corregida a ${pct(p.est)} con lo que ha pegado la app`);
   for (const t of p.tags || []){
     if (t.startsWith('⚠')) ojo.push(t.replace('⚠ ', ''));
     else if (t.startsWith('rival') || t.startsWith('ESPN') || t.startsWith('🌬') || t.startsWith('árbitro')) x.push(t);
@@ -1823,9 +1827,21 @@ function juegoHTML(j, detalle = false){
 function fmtM2(x){ return x > 0 ? '+' + x : String(x); }
 
 // ---------- mis apuestas
+// Una pata anulada (el jugador no jugó, cayó exacto en la línea) no paga: la casa paga el parlay sin ella.
+// Se le quita su momio al total; si esa pata no trae momio no se puede saber y el total se queda como está.
+const estadoPata = (a, l, i) => l.resultado || (((EST_AP[a.id] || {}).legs || [])[i] || {}).estado || 'pendiente';
+function decPagado(a){
+  let d = dec(+a.momio);
+  (a.legs || []).forEach((l, i) => {
+    if (estadoPata(a, l, i) === 'anulada' && l.momio != null && dec(+l.momio) > 1) d /= dec(+l.momio);
+  });
+  return Math.max(1, d);
+}
+// Se anularon todas las patas: la casa regresa la apuesta (ni se ganó ni se perdió).
+const todasAnuladas = a => !a.resultado && (a.legs || []).length > 0 && a.legs.every((l, i) => estadoPata(a, l, i) === 'anulada');
 function cobroDe(a, e){
   if (a.resultado === 'cashout') return +a.cobrado || 0;
-  if (e === 'gano') return +a.monto * dec(+a.momio);
+  if (e === 'gano') return todasAnuladas(a) ? +a.monto || 0 : +a.monto * decPagado(a);
   return 0;
 }
 function apuestasHTML(){
@@ -1835,9 +1851,11 @@ function apuestasHTML(){
   const porCasa = Object.create(null);
   for (const a of lista){
     const e = estDeAp(a), m = +a.monto || 0;
+    const nula = e === 'gano' && todasAnuladas(a);
     const fecha = new Date(a.creada);
-    if (fecha.getFullYear() === AHORA.getFullYear() && fecha.getMonth() === AHORA.getMonth()) mes += m;
+    if (!nula && fecha.getFullYear() === AHORA.getFullYear() && fecha.getMonth() === AHORA.getMonth()) mes += m;
     if (e === 'pendiente'){ enJuego += m; continue; }
+    if (nula) continue;
     apostado += m; cerradas++;
     const c = cobroDe(a, e);
     cobrado += c;
@@ -1868,13 +1886,14 @@ function apuestasHTML(){
       const val = (legsE[i] || {}).valor;
       return `<div class="al"><span class="ic ${esc(le)}" role="img" aria-label="${({gano:'Ganó', gano_pa:'Ganó por PA', perdio:'Perdió', anulada:'Anulada', pendiente:'Pendiente'})[le] || 'Sin dato'}">${icon(le)}</span><div>${esc(l.texto)} <small>${l.momio != null ? precio(l.momio) + ' · ' : ''}${esc(l.partido || '')}${l.fecha ? ' · ' + fechaCorta(l.fecha) : ''}${val != null ? ' · quedó ' + esc(val) : ''}${le === 'gano_pa' ? ' · pagó por Pago Anticipado' : ''}</small></div></div>`;
     }).join('');
-    const nombreE = {gano: 'Ganó', perdio: 'Perdió', pendiente: 'Pendiente', cashout: 'Cash out'}[e] || e;
+    const nula = e === 'gano' && todasAnuladas(a);
+    const nombreE = nula ? 'Anulada' : ({gano: 'Ganó', perdio: 'Perdió', pendiente: 'Pendiente', cashout: 'Cash out'}[e] || e);
     const c = cobroDe(a, e);
     const cob = e === 'pendiente' && cubrir[a.id] ? coberturaHTML(a) : '';
     return `<article class="ap">
-      <div class="ap-top"><span class="est ${esc(e)}">${esc(nombreE)}</span><span>${esc(a.casa || '')}</span><span>${a.creada ? fechaCorta(a.creada) : ''}</span></div>
+      <div class="ap-top"><span class="est ${esc(nula ? 'anulada' : e)}">${esc(nombreE)}</span><span>${esc(a.casa || '')}</span><span>${a.creada ? fechaCorta(a.creada) : ''}</span></div>
       <div class="ap-precio"><span>Apuesta<b>${pesos(+a.monto || 0)}</b></span><span>Momio y prob.<b>${precio(a.momio)}</b></span>
-        ${e === 'pendiente' ? `<span>Cobrarías<b>${pesos((+a.monto || 0) * dec(+a.momio))}</b></span>` : c ? `<span>Cobraste<b>${pesos(c)}</b></span>` : ''}</div>
+        ${e === 'pendiente' ? `<span>Cobrarías<b>${pesos((+a.monto || 0) * decPagado(a))}</b></span>` : c ? `<span>${nula ? 'Te regresan' : 'Cobraste'}<b>${pesos(c)}</b></span>` : ''}</div>
       ${legs}${cob}
       <div class="btns"><button class="btn chico" data-res="${esc(a.id)}|gano">Ganó</button><button class="btn chico" data-res="${esc(a.id)}|perdio">Perdió</button><button class="btn chico" data-res="${esc(a.id)}|cashout">Cash out…</button>${a.resultado ? `<button class="btn chico" data-res="${esc(a.id)}|">Quitar marca</button>` : ''}${e === 'pendiente' ? `<button class="btn chico" data-cubrir="${esc(a.id)}">Cubrir</button>` : ''}<button class="btn chico" data-borrar="${esc(a.id)}">Borrar</button></div>
     </article>`;
@@ -1889,7 +1908,7 @@ function mostrarCobertura(id){
   }
 }
 function coberturaHTML(a){
-  const cobro = (+a.monto || 0) * dec(+a.momio);
+  const cobro = (+a.monto || 0) * decPagado(a);
   const m = cubrir[a.id].momio;
   let res = '<span>Pon el momio del otro lado de tu última pata.</span>';
   if (Math.abs(m) >= 100){
@@ -2012,7 +2031,10 @@ function historialHTML(){
     : C ? `<p class="intro">La corrección automática arranca con ${C.min} apuestas calificadas (van ${C.n}).</p>` : '';
   const obs = (H.observacion || []).length ? `<h2 class="sec">Apagadas (en observación)</h2><p class="intro">Joyitas que ya no se muestran porque no pegaban lo que decían. Se siguen calificando: si mejoran, vuelven solas.</p>
     <div class="tscroll"><table class="t"><tr><th>Tipo</th><th class="r">Calificadas</th><th class="r ocm">Pegaron</th><th class="r">Real</th><th class="r">Sin corregir</th></tr>${H.observacion.map(x => `<tr><td>${esc(x.cat)}</td><td class="r">${x.n}</td><td class="r ocm">${x.g}</td><td class="r"><b>${pct(x.pct)}</b></td><td class="r">${pct(x.est0)}</td></tr>`).join('')}</table></div>` : '';
-  const pls = (H.parlays || []).map(p => `<div class="al"><span class="ic ${p.estado}">${{gano: '✓', perdio: '✗', pendiente: '·'}[p.estado]}</span><div><b>${esc(p.nombre)}</b> ${precio(amer(p.dec), p.prob)} <small>${esc(p.fecha)} · ${p.legs.filter(e => e === 'gano' || e === 'gano_pa').length}/${p.legs.length} patas pegaron</small></div></div>`).join('');
+  const pls = (H.parlays || []).map(p => {
+    const nulas = p.legs.filter(e => e === 'anulada').length;  // una pata anulada no paga: el parlay se paga sin ella
+    return `<div class="al"><span class="ic ${p.estado}">${{gano: '✓', perdio: '✗', pendiente: '·', anulada: '–'}[p.estado] || '·'}</span><div><b>${esc(p.nombre)}</b> ${p.estado === 'anulada' ? 'anulado' : precio(amer(p.dec), p.prob)} <small>${esc(p.fecha)} · ${p.legs.filter(e => e === 'gano' || e === 'gano_pa').length}/${p.legs.length - nulas} patas pegaron${nulas ? ` · ${nulas} anulada${nulas > 1 ? 's' : ''}` : ''}</small></div></div>`;
+  }).join('');
   const porPl = (H.por_parlay || []).map(x => `<tr><td>${esc(x.nombre)}${(x.v || 1) < 2 ? ' <small class="mu">· armador anterior</small>' : ''}</td><td class="r">${x.n}</td><td class="r">${x.g}</td><td class="r ocm">${x.patas ? `${x.patas_g}/${x.patas}` : '—'}</td><td class="r"><b class="${x.neto >= 0 ? 'ok' : 'no'}">${pesos(x.neto)}</b></td></tr>`).join('');
   const porMer = (H.por_mercado || []).map(x => fila(x.nombre + (x.frio ? ' · frío' : ''), x)).join('');
   const rec = (H.recientes || []).map(r => `<div class="al"><span class="ic ${r.estado}">${{gano: '✓', perdio: '✗', anulada: '–'}[r.estado]}</span><div>${esc(r.texto)} <small>${esc(r.partido)} · ${fechaCorta(r.fecha)}${r.valor != null ? ' · quedó ' + r.valor : ''} · decía ${pct(r.est)}${r.pa && r.estado === 'perdio' ? ' · con PA sí pagaba' : ''}</small></div></div>`).join('');
@@ -2608,7 +2630,20 @@ function leerApuestas(){
   if (!registroValido(lista)) throw new Error('Registro inválido');
   return lista;
 }
-function calificarLocales(lista, guardar, resultados = D.res){
+// D.res llega compacto: una cadena por resultado ({g, p, a, P}) con las firmas pegadas, 12 caracteres cada una
+// (historial.resultados). Se abre una sola vez, la primera que hace falta: {firma: letra}.
+let RES_PAGINA = null;
+function resultadosPagina(){
+  if (RES_PAGINA) return RES_PAGINA;
+  RES_PAGINA = Object.create(null);
+  for (const [k, v] of Object.entries(D.res || {})){
+    if (typeof v !== 'string') continue;
+    if (k.length === 1) for (let i = 0; i + 12 <= v.length; i += 12) RES_PAGINA[v.slice(i, i + 12)] = k;
+    else RES_PAGINA[k] = v;  // como venía antes: {firma: letra}
+  }
+  return RES_PAGINA;
+}
+function calificarLocales(lista, guardar, resultados = resultadosPagina()){
   const estado = Object.create(null);
   let cambios = false;
   for (const a of lista){

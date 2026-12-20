@@ -543,7 +543,7 @@ def main():
 
     if n_dk:
         print(f"   Momios reales de {props_espn.CASA}: {n_dk} apuestas de jugador en {juegos_dk} partidos"
-              + (f" ({sin_linea} líneas que la casa no ofrece quedaron fuera de candados y parlays)" if sin_linea else ""))
+              + (f" ({sin_linea} líneas que la casa no ofrece ya no se sugieren)" if sin_linea else ""))
 
     # ---- UFC (peleadores, no equipos: su propio módulo)
     if "ufc" in ligas:
@@ -559,9 +559,10 @@ def main():
 
     # ---- corrección con el historial (calibrar.py): la historia sola se pasaba ~10 puntos.
     # Primero se califica lo que ya terminó, para aprender también de lo de ayer.
-    n_cal = historial.calificar(ahora)
+    recs_cal = {}  # los partidos terminados se cargan una vez para las dos calificaciones
+    n_cal = historial.calificar(ahora, recs_cal)
     try:  # y todo lo demás que salió en la página (para el registro de apuestas de cada quien)
-        n_vistos = historial.calificar_vistos(ahora)
+        n_vistos = historial.calificar_vistos(ahora, recs=recs_cal)
     except Exception as e:
         print(f"   (resultados de la página: {e})")
         n_vistos = 0
@@ -572,8 +573,9 @@ def main():
     examen = calibrar.prueba_adelante(historial.calificadas()) if cal.activo else []
     # (el historial conserva lo de los deportes apagados y la corrección sigue aprendiendo de eso, pero ya no se avisa)
     mercados.FRIOS = {k: v for k, v in calibrar.frios(examen).items() if k.split(":")[1] in activos}
-    # techo de lo que no trae momio real: lo que el examen marcó en 80%+ y de verdad pegó
-    cal.techo = calibrar.techos(examen) if examen else {}
+    # techo de lo que no trae ninguna referencia de la casa: lo que el examen marcó en 80%+ y de verdad pegó
+    # (solo de los deportes prendidos; sin examen todavía, manda el punto de partida de 80%)
+    cal.techo = calibrar.techos(examen, activos) if cal.activo else {}
     for p in todos:
         if mercados.es_frio(p):
             p["frio"] = True
@@ -624,7 +626,7 @@ def main():
     for p in joy_j:
         if p["est"] < mercados.JOYA_EST_MIN and (p["joya"] != "matchup" or p["est0"] >= mercados.JOYA_EST_MIN):
             p["sombra"] = f"joyita:{p['joya']}"
-    joy_j = [p for p in joy_j if not p.get("sombra")]
+    joy_j = [p for p in joy_j if not p.get("sombra") and p["est"] >= mercados.JOYA_EST_MIN]
     joy_j = mercados.uno_por_jugador(mercados.mejor_por_familia(joy_j, lambda p: True), lambda p: p["score"])
     joy_eq = mercados.mejor_por_familia([p for p in todos if mercados.es_joyita_equipo(p, usar_pa)
                                          or p.get("joya") == "arbitro"], lambda p: True)
@@ -725,7 +727,9 @@ def main():
         usados |= {c["a"], c["b"]}
     for g in juegos:
         ps = [PICKS[i] for i in g["picks"]]
-        mejores = mercados.mejor_por_familia(ps, lambda p: p["hits"] / p["n"] >= 0.7 and p["n"] >= 5)
+        # (sin las líneas que la casa no ofrece para ese jugador: sale la más alta que sí se puede apostar)
+        mejores = mercados.mejor_por_familia(ps, lambda p: p["hits"] / p["n"] >= 0.7 and p["n"] >= 5
+                                             and not p.get("sin_linea"))
         mejores.sort(key=lambda p: (-(p["clase"] == "equipo"), -p["est"]))
         # el ganador (moneyline) de los dos lados siempre sale, aunque no llegue a 7 de 10
         ml = [p for p in ps if p["fam"] in ("ml_L", "ml_V", "emp")]

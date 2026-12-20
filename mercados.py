@@ -54,9 +54,14 @@ def poner_est(p, e):
 
 
 def corregir(p):
-    """Antes de elegir nada: guarda lo que dice la historia sola (est0) y pone la probabilidad corregida."""
-    p.setdefault("est0", p["est"])
-    poner_est(p, est_cat(p, f"joyita:{p['joya']}" if p.get("joya") else "pool") if CAL else p["est"])
+    """Antes de elegir nada: guarda lo que dice la historia sola (est0) y pone la probabilidad corregida.
+    En las apuestas de jugador con momio real la historia sola es est_h (props_espn): p["est"] ya viene mezclada
+    con la casa. Sin corrección (pocas calificadas) se queda esa mezcla, y el freno del pick (tope) se respeta."""
+    p.setdefault("est0", p.get("est_h") or p["est"])
+    if CAL:
+        poner_est(p, est_cat(p, f"joyita:{p['joya']}" if p.get("joya") else "pool"))
+    else:
+        poner_est(p, min(p["est"], p.get("tope") or 1.0))
 
 
 def fijar_cat(p, cat):
@@ -899,6 +904,7 @@ def armar_parlays(pool, usar_pa=True, solo=None, equipos=None, joyitas=None):
             if len(legs) < 2 or d < objetivo * 0.6:
                 continue
         res.append({"nombre": nombre, "desc": desc, "legs": [p["id"] for p in legs], "dec": round(d, 2),
+                    "decs": [round(decimal(momio_pata(p, usar_pa)), 4) for p in legs],
                     "prob": round(math.prod(est_de(p, usar_pa) for p in legs), 6)})
     return res
 
@@ -953,7 +959,9 @@ def combinadas(j, lado, recs, picks):
     eq_lado = [p for p in picks if p["clase"] == "equipo" and p.get("lado") == lado and p["n"] >= 12
                and p["hits"] / p["n"] >= 0.6 and p["fam"] in ("ml_L", "ml_V", "hcp_L", "hcp_V", "dc_L", "dc_V")]
     eq_lado = mejor_por_familia(eq_lado, lambda p: True)
+    # (sin las líneas que la casa no ofrece para ese jugador: así entra la más alta que sí se puede apostar)
     otros = mejor_por_familia([p for p in picks if not p.get("joya") and p["n"] >= 7 and p["hits"] / p["n"] >= 0.7
+                               and not p.get("sin_linea")
                                and ((p["clase"] == "jugador" and p.get("lado") == lado and not p.get("alerta"))
                                     or (p["clase"] == "equipo" and p.get("lado") is None))], lambda p: True)
     if not eq_lado or not otros:

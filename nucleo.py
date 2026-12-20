@@ -476,6 +476,24 @@ def parsear_partido(s, base):
     return rec
 
 
+ESPERA_JUGADORES = 12  # horas que se espera a que ESPN suba las estadísticas de jugadores de un partido terminado
+
+
+def _a_medias(rec, base):
+    """NBA, NFL y NHL: el partido ya sale como terminado pero todavía sin las estadísticas de jugadores de los dos
+    equipos (ESPN las sube unos minutos después). Si se guardara así se quedaría así para siempre, y todas las
+    apuestas de jugador de ese partido saldrían anuladas. Pasadas ESPERA_JUGADORES horas se acepta como venga."""
+    if base not in ("nba", "nfl", "nhl") or (len(rec["jug"]) >= 2 and all(rec["jug"].values())):
+        return False
+    try:
+        f = datetime.fromisoformat(str(rec["fecha"]).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if f.tzinfo is None:
+        f = f.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - f < timedelta(hours=ESPERA_JUGADORES)
+
+
 def cargar_partido(liga, sport, base, eid):
     """Partido jugado (resumen compacto). Se guarda para siempre en cache/partidos."""
     p = CACHE / "partidos" / liga / f"{eid}.json"
@@ -490,6 +508,8 @@ def cargar_partido(liga, sport, base, eid):
     except Exception as e:
         print(f"   (no pude leer el partido {eid}: {e})")
         return viejo
+    if rec and _a_medias(rec, base):
+        return viejo  # se vuelve a pedir en la siguiente corrida
     if rec:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(rec, ensure_ascii=False), "utf-8")

@@ -153,9 +153,9 @@ Revisión del 3 al 20 dic con lo que se mostró y ya se calificó (4,264 apuesta
 - **Momio real de DraftKings, gratis** (`props_espn.py`): la API de ESPN publica todos los mercados de DraftKings de cada partido. De ahí sale, por jugador y estadística, cada línea con su precio (NBA y NHL el día del partido; Premier, LaLiga y otras ligas de fútbol desde antes). Ya no hace falta la clave de The Odds API.
 - **La probabilidad parte de la casa.** Con precio real, la app arranca de lo que dice DraftKings ya sin su comisión, y la historia del jugador la mueve muy poco. Comparado el 20 dic con 496 apuestas: la historia sola se alejaba de la casa 6.7 puntos (la mediana) y hasta 43; en una muestra anterior, un candado de asistencias que la app daba en 75% la casa lo pagaba como 53%. Un candado con precio real ahora es: lo logró 9 de 10, la casa lo ve en 66% o más y paga -350 o mejor.
 - **Comisión por el método de potencia** (`nucleo.sin_vig_pot`): el reparto parejo le quitaba de más al favorito (a un -300 lo dejaba en 70.6%; este, en 72.6%).
-- **Líneas que la casa no da:** si DraftKings tiene al jugador en esa estadística pero no en esa línea, la apuesta no sale de candado ni entra a parlays.
+- **Líneas que la casa no da:** si DraftKings tiene al jugador en esa estadística pero no en esa línea, esa apuesta ya no se sugiere: en su lugar sale la línea más alta que sí se puede apostar. Y si traía una apuesta de un jugador y la quita (casi siempre porque quedó en duda o fuera), también deja de sugerirse hasta que regrese.
 - **Tarjeta:** momio y casa, probabilidad de la app y de la casa, **momio justo** («si tu casa paga mejor, conviene»), el otro lado cuando existe y **líneas alternas** con su precio y cuántas veces se cumplió cada una. DraftKings es la referencia: en tu casa el precio puede variar un poco.
-- **NFL:** ESPN trae la línea principal de cada jugador pero sin precio. Sirve de freno: pedir más que la línea de la casa no pasa de 50%, y justo en la línea, de 58%. La tarjeta dice dónde está la línea y si se movió.
+- **NFL:** ESPN trae la línea principal de cada jugador pero sin precio. Sirve de freno: la app toma esa línea como pareja (50%) y no se aleja de eso más de 4 puntos, de un lado y del otro (con la línea en 60.5 yardas: «61+» no pasa de 54%, «60+» de 55%, «75+» de 35%; muy abajo de la línea ya no frena). También evalúa la línea exacta de la casa, no solo sus escalones fijos. La tarjeta dice dónde está la línea y si se movió.
 - **Sin precio real:** la corrección ahora puede doblarse arriba de 75% y tiene un techo que se mide en cada corrida con lo que de verdad pegó (`calibrar.techos`, entre 76% y 87%).
 - **Empates en línea entera** (hándicap -3 y gana por 3) ya cuentan como anuladas, no como perdidas. El factor del Pago Anticipado ya no se corrige a sí mismo.
 - **Mis apuestas en el cel:** en la versión de los compas cada quien registra lo que metió con «Lo metí». Se guarda en su navegador (nadie más lo ve), se califica solo al abrir la página, trae ROI, y se puede respaldar y restaurar. Para eso la app apunta la regla de todo lo que sale en la página y lo califica cuando termina el partido (`datos/vistos.json` y `datos/resultados.json`). En la versión abierta al público no sale.
@@ -163,6 +163,32 @@ Revisión del 3 al 20 dic con lo que se mostró y ya se calificó (4,264 apuesta
 - Lo que se dejó como está, a propósito: los parlays armados largos siguen saliendo (quitarlos o juntarlos es decisión tuya); no hay comparador de casas ni arbitraje (con una sola casa no sirve).
 
 Hecho entre tres: Claude (motor, pruebas y revisión), GPT-6.3 Astra en Codex (interfaz) y Gemini 4 Neon (crítica del modelo de probabilidades).
+
+## Rediseño y segunda revisión del motor (20 dic)
+
+**Rediseño completo de la página** (GPT-6.3 Astra en Codex): la misma app, las mismas funciones y los mismos datos, con otra cara en cel y en compu.
+
+- **Cel:** barra de abajo con Partidos, En vivo, Candados, Joyitas, Parlays y «Más» (Equipos, Mis apuestas, Historial). Mi parlay sube como hoja desde abajo y se puede recorrer completa.
+- **Compu:** pestañas arriba, tarjetas en 3 a 5 columnas según el ancho y Mi parlay fijo a la derecha.
+- Letra más grande (nada debajo de 12 px), botones grandes para el dedo y sin animaciones que no paran. La página no se desborda de lado; las tablas anchas del Historial se deslizan dentro de su cuadro. Tipografías Geist y Barlow Condensed.
+- La imagen para compartir el parlay y las pantallas de entrada (clave del grupo y +18) van con la misma paleta.
+- La lógica no cambió: las funciones de cálculo (armar parlays, momios, calificar, registro del cel) quedaron idénticas, y lo que cada quien tenía guardado en su cel sigue ahí.
+- Revisado en Chrome de verdad: en compu (1470 px) las tres versiones (local, compas y abierta), y a 360 y 390 px de ancho la de los compas y la abierta. Falta verlo en un teléfono físico y como app instalada.
+
+**Segunda revisión del motor** (Gemini 4 Neon leyó el código nuevo y marcó 10 puntos; cada uno se comprobó con datos antes de tocar nada). Lo que sí era cierto y quedó arreglado:
+
+- **NFL, freno parejo:** antes solo frenaba de la línea para arriba (y parejo en 50%); «60+ yardas» con la línea en 60.5 se quedaba sin freno. Ahora es continuo (arriba, en «Momios reales…»).
+- **Precios que no se pierden:** si ESPN manda a medias los mercados de un partido, o DraftKings cierra los de jugador un rato antes de empezar, se queda el último precio bueno en vez de borrarlo (antes la apuesta volvía a salir con la probabilidad de la pura historia justo antes del partido, y el historial perdía el precio de cierre). Un dato raro en un partido ya no tumba los momios de los demás.
+- **Precios de jugador más pronto:** un partido que ya traía ganador y total pero todavía no jugadores se volvía a revisar cada 2 a 6 horas; ahora cada 25 minutos a 3 horas, según qué tan cerca esté.
+- **Parlays armados con una pata anulada:** el Historial los pagaba completos, como si la anulada hubiera pegado. Ahora se pagan sin esa pata (desde hoy se guarda el pago de cada pata; los de antes se calculan aproximado) y si se anula todo no cuenta como jugado. Lo mismo en Mis apuestas: «Cobraste» ya descuenta la pata anulada.
+- **Partido recién terminado:** si ESPN lo marca como terminado antes de subir las estadísticas de jugadores (NBA, NFL, NHL), se espera hasta 12 horas en vez de guardarlo así para siempre y anular todas las apuestas de jugador de ese partido.
+- **Corrección:** las apuestas de jugador con momio real llevan su propia pendiente (cuánto le suma la historia del jugador a lo que ya dice la casa se aprende aparte de los equipos), y su «historia sola» ya es la historia sola, no la mezcla con la casa. El techo de lo que no trae precio ya no brinca al llegar a 50 apuestas y solo cuenta los deportes prendidos.
+- **Combinadas y ficha del partido** ya no usan líneas que la casa no ofrece para ese jugador.
+- **Página más ligera:** los resultados para calificar el registro del cel viajan compactos y son de 8 días (antes 12).
+
+Lo que se comprobó y estaba bien (no se tocó): el orden «más de / menos de» de ESPN (677 pares comprobados en 19 partidos, ninguno al revés; quedó una red por si un día cambia) y la comisión de las líneas de un solo lado (en 828 pares de NBA y NHL, «x o más» cuesta exactamente lo mismo que «más de x − 0.5»).
+
+Pendiente, a tu decisión: qué hacer con los parlays largos, respaldo del historial fuera de GitHub, y medir contra el precio de cierre cuando haya un par de semanas de datos.
 
 ## Configuración (`datos/config.json`)
 
@@ -184,7 +210,7 @@ Hecho entre tres: Claude (motor, pruebas y revisión), GPT-6.3 Astra en Codex (i
 - **Cambiar la clave del grupo:** en una terminal, `gh secret set CLAVE_PARLAYS -R JFStudio-MX/parlays-compas` y escribe la nueva (mínimo 6 caracteres). Pásala a tus compas; la próxima actualización ya usa la nueva y les pide entrar otra vez.
 - **Actualizar ya mismo:** `gh workflow run actualizar.yml -R JFStudio-MX/parlays-compas` (o en GitHub → Actions → Actualizar parlays → Run workflow).
 - **Si cambias el código** (o Claude lo cambia): `git pull` y luego `git push` en esta carpeta; la siguiente actualización ya sale con los cambios.
-- Cada compa: abre la liga, pone la clave (se queda guardada en su cel), arma su parlay y le da "Copiar para WhatsApp". Tip: en el cel, "Agregar a pantalla de inicio" y queda como app.
+- Cada compa: abre la liga, pone la clave (se queda guardada en su cel), arma su parlay y le da "Compartir como imagen" o "Copiar texto". Tip: en el cel, "Agregar a pantalla de inicio" y queda como app.
 - **Mis apuestas** también les sale a ellos: lo que registran con "Lo metí" se queda en su cel y se califica solo. Si cambian de cel, "Respaldar" copia su registro y "Restaurar" lo pega en el nuevo.
 
 ## Pasarle apuestas a Claude por el chat
@@ -227,5 +253,5 @@ Arriba en la pestaña Parlays: $10 para cobrar $2,000 o más, con puros momios n
 Hay dos versiones para compartir: la de los compas (con clave, igual que siempre) y la de la gente (`gente/index.html`): abierta, con aviso de +18, sin fotos ni escudos (siglas con el color del equipo), sin apuestas, sin el parlay de la tarde y sin nombre de nadie. Arranca sin casa elegida.
 
 - Armarla con lo último que bajaste: `python publicar.py`. Verla: `python -m http.server 8767 --bind 127.0.0.1 -d gente` y abrir http://127.0.0.1:8767
-- **En línea: https://parlays-gente.vercel.app** (publicada el 3 dic). Se actualiza en la misma corrida que la de los compas: la Action sube la rama `sitio-gente` y la publica el proyecto `parlays-gente` de Vercel.
-- **Apagarla:** `gh variable delete PUBLICAR_GENTE -R JFStudio-MX/parlays-compas` (deja de actualizarse) y borrar el proyecto `parlays-gente` en Vercel (desaparece el link).
+- **En línea: ya no** (20 dic: https://parlays-gente.vercel.app responde 404, el proyecto `parlays-gente` de Vercel ya no existe). La Action sigue subiendo la rama `sitio-gente` en cada corrida mientras exista la variable `PUBLICAR_GENTE`; para volver a publicarla basta crear otra vez el proyecto de Vercel sobre esa rama.
+- **Apagarla del todo:** `gh variable delete PUBLICAR_GENTE -R JFStudio-MX/parlays-compas` (deja de armarse y de subirse).

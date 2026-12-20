@@ -18,11 +18,12 @@ del partido; Premier, LaLiga y Serie A varios días antes. La NFL trae la línea
 SIN precio (medido el 20 dic 2026, a 36 minutos del partido): ahí la línea sirve de freno (_frenar_con_linea).
 Solo stdlib."""
 import json
+import math
 import statistics
 import time
 from datetime import timedelta
 
-from nucleo import BLOQUEO, DATOS, a_mx, americano, get_json, leer_json, momio_prob, prob_momio, sin_vig_pot
+from nucleo import BLOQUEO, DATOS, a_mx, americano, get_json, leer_json, momio_prob, num, prob_momio, sin_vig_pot
 
 CASA = "DraftKings"
 GUARDADO = DATOS / "props_dk.json"
@@ -63,11 +64,17 @@ PESO_CASA = 100      # la casa pesa como 100 partidos del jugador: 10 partidos d
 MAX_DESVIO = 0.04    # y aun así la app no se aleja de la casa más que esto
 HORAS_ANTES = 36     # los props salen el día del partido o el anterior
 MAX_PETICIONES = 30  # por corrida (cada partido son 1 o 2)
+MAX_PAGINAS = 4      # páginas de 1,000 mercados por partido (un partido de NBA trae ~1,500)
 MAX_ALT = 7          # escalones de la escalera que se mandan a la página
 MOVIO = 0.04         # cuánto tiene que cambiar el precio desde que abrió para avisarlo
-# Sin precio (NFL): una línea principal se paga cerca de parejo (de -140 a +115, o sea 44–58 % ya sin comisión)
-TOPE_EN_LINEA = 0.58     # apostar justo «más de la línea principal» no pasa de aquí
-TOPE_SOBRE_LINEA = 0.50  # y pedir más que la línea principal es, cuando mucho, un volado
+# Sin precio (NFL): una línea principal se paga cerca de parejo (de -140 a +115, o sea 44–58 % ya sin comisión).
+# Se toma como pareja (50 %) y, igual que cuando sí hay precio (MAX_DESVIO), la app no se aleja de eso más de
+# MARGEN_LINEA. Hasta el 20 dic el tope era 58 % justo en la línea y 50 % parejo para todo lo de arriba, y lo
+# que quedaba un escalón abajo de la línea («60+» con la línea en 60.5) no tenía ningún freno.
+MARGEN_LINEA = 0.04
+TOPE_LIBRE = 0.90    # muy por debajo de la línea el freno ya no dice nada: mandan los techos de siempre
+# Cuánto se abre el resultado de un partido a otro alrededor de la línea: (fracción de la línea, mínimo en yardas)
+ABANICO_YARDAS = {"pyd": (0.27, 45.0), "ruy": (0.47, 14.0), "rey": (0.55, 14.0)}
 
 
 def _id(ref):
@@ -84,8 +91,34 @@ def _precio(it, abrio=False):
 
 
 def _linea(it, abrio=False):
+    """(línea como número, cómo la escribe la casa). Si ESPN la manda como texto se convierte; si no se puede
+    leer queda en None y ese mercado se salta, en vez de tronar la lectura de todo el partido."""
     t = (it.get("open" if abrio else "current") or {}).get("target") or {}
-    return t.get("value"), str(t.get("displayValue") or "")
+    v = t.get("value")
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        v = num(v) if isinstance(v, str) else None
+    if v is not None and not math.isfinite(v):
+        v = None
+    return v, str(t.get("displayValue") or "")
+
+
+def _volteado(qa, qb, x, hs):
+    """¿El par de un «total» viene al revés (primero «menos de»)? El feed no dice cuál lado es cuál. ESPN manda
+    primero «más de»: medido el 20 dic 2026 en 19 partidos de NBA y NHL, de 677 pares que se podían comprobar
+    ninguno vino al revés. Esto es la red por si un día cambia: «x o más» tiene que costar lo mismo que su hito
+    (que sí es de un solo lado) o, si no hay hito en esa línea, caer entre el hito de abajo y el de arriba.
+    qa, qb: probabilidad implícita del primero y del segundo; hs: {x: probabilidad implícita del hito}."""
+    if abs(qa - qb) < 0.04:
+        return False  # casi parejo: no se puede decidir, y voltearlo casi no cambia nada
+    h = hs.get(x)
+    if h is not None:
+        return abs(qb - h) + 0.03 < abs(qa - h)
+    arriba = [q for xx, q in hs.items() if xx > x]  # líneas más difíciles: menos probables
+    abajo = [q for xx, q in hs.items() if xx < x]   # líneas más fáciles: más probables
+    piso = max(arriba) - 0.03 if arriba else 0.0
+    techo = min(abajo) + 0.03 if abajo else 1.0
+    cabe = lambda q: piso <= q <= techo
+    return cabe(qb) and not cabe(qa)
 
 
 def leer(items, base):
@@ -116,15 +149,16 @@ def leer(items, base):
         elif nombre in tot and abs(val * 2 % 2 - 1) < 1e-6:  # solo líneas .5 (sin empate posible)
             ab = _precio(it, True) if _linea(it, True)[0] == val else None
             pares.setdefault((pid, tot[nombre], int(val + 0.5)), []).append((m, ab))
+    hitos = {}  # (jugador, estadística) -> {x: probabilidad implícita de «x o más»}, de los mercados de un lado
+    for (pid, stat, x), (m, _, _) in sueltos.items():
+        hitos.setdefault((pid, stat), {})[x] = prob_momio(m)
     filas, ks = {}, []
     for (pid, stat, x), ps in pares.items():
-        if len(ps) < 2:
-            continue  # un solo lado de un «total»: no se sabe cuál es
-        (mas, ab), (menos, _) = ps[0], ps[1]
-        # el primero es «más de» (88 de 90 pares medidos). Si su hito dice claramente lo contrario, se voltea.
-        h = sueltos.get((pid, stat, x))
-        if h and abs(prob_momio(menos) - prob_momio(h[0])) + 0.02 < abs(prob_momio(mas) - prob_momio(h[0])):
-            mas, menos, ab = menos, mas, ps[1][1]
+        if len(ps) != 2:
+            continue  # un solo lado de un «total» (no se sabe cuál es) o repetidos: mejor sin par que con uno chueco
+        (mas, ab), (menos, ab2) = ps
+        if _volteado(prob_momio(mas), prob_momio(menos), x, hitos.get((pid, stat)) or {}):
+            mas, menos, ab = menos, mas, ab2
         _, k = sin_vig_pot(mas, menos)
         if k and k > 1.0:
             ks.append(k)
@@ -153,32 +187,39 @@ def prob_casa(fila, k):
     return prob_momio(mas) ** (K_BINARIO if tipo == "b" else (k or K_HITO))
 
 
-def _vigencia(horas, reg):
+def _vigencia(horas, reg, base=None):
     """Segundos que sirve lo guardado de un partido, según cuánto falta para que empiece."""
-    if not reg.get("n"):    # ESPN todavía no publica ese partido
-        return 1500 if horas < 3 else 3600 if horas < 12 else 3 * 3600
-    if not reg.get("jug"):  # trae mercados, pero sin precio de jugador (NFL: solo la línea; ligas chicas: nada)
-        return 2 * 3600 if horas < 6 else 6 * 3600
-    return 1500 if horas < 2 else 3000 if horas < 8 else 3 * 3600
+    if reg.get("jug"):  # ya trae precios de jugador: se refrescan más seguido conforme se acerca el partido
+        return 1500 if horas < 2 else 3000 if horas < 8 else 3 * 3600
+    if reg.get("lin") or (base == "nfl" and reg.get("n")):  # NFL: solo la línea, sin precio, y se mueve poco
+        return 3600 if horas < 3 else 2 * 3600 if horas < 6 else 6 * 3600
+    # Todavía sin precios de jugador (ESPN no publica el partido, o la casa aún no abre esos mercados): se vuelve
+    # a preguntar pronto. Antes, si el partido ya traía ganador y total pero no jugadores, esperaba de 2 a 6 horas
+    # y los precios de jugador podían tardar eso en aparecer en la app.
+    return 1500 if horas < 3 else 3600 if horas < 12 else 3 * 3600
 
 
 def _bajar_juego(j):
-    """-> (cuántos mercados trae, items, peticiones usadas)."""
+    """-> (cuántos mercados trae, items, peticiones usadas, si llegaron TODAS las páginas)."""
     url = URL.format(sport=j["sport"], liga=j["liga"], id=j["id"])
     d = get_json(url)
     if not d or not d.get("items"):
-        return 0, [], 1
-    items, usadas = list(d["items"]), 1
-    for pag in range(2, min(int(d.get("pageCount") or 1), 4) + 1):
+        return 0, [], 1, False
+    items, usadas, completo = list(d["items"]), 1, True
+    for pag in range(2, min(int(d.get("pageCount") or 1), MAX_PAGINAS) + 1):
         d2 = get_json(f"{url}&page={pag}")
         usadas += 1
-        items += (d2 or {}).get("items") or []
-    return int(d.get("count") or len(items)), items, usadas
+        if not d2 or not d2.get("items"):
+            completo = False  # falló una página: lo que hay está a medias
+            continue
+        items += d2["items"]
+    return int(d.get("count") or len(items)), items, usadas, completo
 
 
 def bajar(juegos, ahora):
     """Trae (o reusa) los mercados de DraftKings de los partidos que empiezan en las próximas HORAS_ANTES horas.
-    -> {id del partido: {"t", "n", "jug": {"pid|stat": filas}, "k", "lin": {"pid|stat": [línea, abrió]}}}.
+    -> {id del partido: {"t", "n", "jug": {"pid|stat": filas}, "k", "lin": {"pid|stat": [línea, abrió]},
+                         "ret": ["pid|stat", ...]  (lo que la casa traía de un jugador y quitó)}}.
     De los que ya empezaron se queda el último precio de antes del partido. Nunca truena: si ESPN falla, sigue
     con lo guardado."""
     g = leer_json(GUARDADO, {})
@@ -191,23 +232,46 @@ def bajar(juegos, ahora):
         if not 0 < horas <= HORAS_ANTES:
             continue
         reg = guard.get(j["id"])
-        if reg and ts - reg["t"] < _vigencia(horas, reg):
+        if reg and ts - reg["t"] < _vigencia(horas, reg, j["base"]):
             continue
         cola.append((horas, j))
     usadas = 0
     for horas, j in sorted(cola, key=lambda x: x[0]):  # primero lo que empieza antes
         if usadas >= MAX_PETICIONES or BLOQUEO["activo"]:
             break
-        n, items, u = _bajar_juego(j)
+        viejo = guard.get(j["id"]) or {}
+        n, u, completo, jug, k, lin = 0, 1, False, {}, K_HITO, {}
+        try:
+            n, items, u, completo = _bajar_juego(j)
+            jug, k, lin = leer(items, j["base"])
+        except Exception as e:  # un partido con datos raros no tumba los momios de los demás
+            print(f"   (momios de {CASA} en el partido {j['id']}: {e})")
+            n, completo, jug, k, lin = 0, False, {}, K_HITO, {}
         usadas += u
-        viejo = guard.get(j["id"])
-        if not n and viejo and (viejo.get("jug") or viejo.get("lin")):  # falló la red o ESPN frenó: lo de antes sirve un rato
-            viejo["t"] = ts - _vigencia(horas, viejo) + 600
+        # Lo guardado se queda (y se vuelve a preguntar en 10 minutos) cuando lo nuevo es peor por una falla y no
+        # porque la casa haya cambiado algo: no llegó nada, llegó a medias (falló una página) o ya no trae NINGÚN
+        # precio de jugador de los que traía. Eso último pasa cuando la casa cierra esos mercados un rato antes
+        # de empezar: el último precio visto sigue siendo la mejor referencia, y sin él las apuestas volverían a
+        # salir con la probabilidad de la pura historia justo antes del partido.
+        if (viejo.get("jug") or viejo.get("lin")) and (not n or not completo or (viejo.get("jug") and not jug)):
+            viejo["t"] = ts - _vigencia(horas, viejo, j["base"]) + 600
             continue
-        jug, k, lin = leer(items, j["base"])
-        guard[j["id"]] = {"t": ts, "n": n, "jug": jug, "k": k, "fecha": j["fecha"]}
+        reg = {"t": ts, "n": n, "jug": jug, "k": k, "fecha": j["fecha"]}
         if lin:
-            guard[j["id"]]["lin"] = lin
+            reg["lin"] = lin
+        pronto = 600 if n and not completo else 0  # llegó a medias y no había nada guardado: se completa en la siguiente
+        # Apuestas de jugador que la casa traía y quitó (casi siempre porque el jugador quedó en duda o fuera).
+        # Se quedan apuntadas mientras no regresen; recién quitadas se confirma pronto: si fue un tropiezo de
+        # ESPN, en la siguiente corrida ya están de vuelta.
+        antes = set(viejo.get("jug") or ())
+        ret = (set(viejo.get("ret") or ()) | antes) - set(jug)
+        if ret and jug:
+            reg["ret"] = sorted(ret)
+            if antes - set(jug):
+                pronto = 900
+        if pronto:
+            reg["t"] = ts - _vigencia(horas, reg, j["base"]) + pronto
+        guard[j["id"]] = reg
     limite = ahora - timedelta(days=2)
     guard = {i: r for i, r in guard.items() if r.get("fecha") and a_mx(r["fecha"]) > limite}
     try:  # compacto (son miles de números): no con escribir_json, que lo abre en una línea por número
@@ -222,7 +286,8 @@ def bajar(juegos, ahora):
 
 def lineas(guard):
     """Las líneas principales (más de / menos de) de cada jugador, para que la app también las evalúe aunque
-    no caigan en sus escalones fijos: {(partido, pid, stat): {x, ...}}."""
+    no caigan en sus escalones fijos: {(partido, pid, stat): {x, ...}}. En la NFL la línea viene sin precio, pero
+    igual se evalúa: es la apuesta que de verdad ofrece la casa (y ahí la frena _frenar_con_linea)."""
     out = {}
     for juego, reg in (guard or {}).items():
         for clave, filas in (reg.get("jug") or {}).items():
@@ -230,6 +295,9 @@ def lineas(guard):
             if xs:
                 pid, stat = clave.split("|")
                 out[(juego, pid, stat)] = xs
+        for clave, ancla in (reg.get("lin") or {}).items():
+            pid, stat = clave.split("|")
+            out.setdefault((juego, pid, stat), set()).add(int(ancla[0] + 0.5))
     return out
 
 
@@ -243,21 +311,49 @@ def _escalera(filas, k, x0):
     return [[f[0], f[1], round(prob_casa(f, k), 3)] for f in fs[a:a + MAX_ALT]]
 
 
-def _frenar_con_linea(p, x, ancla):
+def _p_desde_linea(stat, linea, x):
+    """Probabilidad de «x o más» si la línea principal de la casa está pareja (50 % de cada lado).
+    Yardas: campana centrada en la línea con el abanico típico de un partido a otro (ABANICO_YARDAS).
+    Conteos (recepciones, pases de touchdown): Poisson con la mediana en la línea."""
+    x0 = int(linea + 0.5)  # «x0 o más» es lo mismo que «más de la línea»
+    if x == x0:
+        return 0.5
+    if stat in ABANICO_YARDAS:
+        frac, minimo = ABANICO_YARDAS[stat]
+        return 0.5 * math.erfc((x - 0.5 - linea) / (max(minimo, frac * linea) * math.sqrt(2)))
+
+    def cola(media, k):  # P(X >= k) con Poisson
+        t, acum = math.exp(-media), 0.0
+        for i in range(max(0, k)):
+            acum += t
+            t *= media / (i + 1)
+        return min(1.0, max(0.0, 1.0 - acum))
+    lo, hi = 0.0, x0 + 10.0  # la media con la que «x0 o más» sale justo en 50 %
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        if cola(mid, x0) < 0.5:
+            lo = mid
+        else:
+            hi = mid
+    return cola((lo + hi) / 2, x)
+
+
+def _frenar_con_linea(p, stat, x, ancla):
     """NFL: ESPN trae la línea principal de DraftKings de cada jugador, pero no su precio. Una línea principal
     se paga cerca de parejo, y con eso basta para frenar lo que no puede ser: «80+ yardas» con la línea en 62.5
-    no es un 75 %, aunque lo haya logrado 8 de sus últimos 10. Lo que queda por debajo de la línea no se toca
-    (solo se avisa dónde está). El freno lo respeta la corrección (calibrar.Calibrador.prob, p["tope"])."""
+    no es un 75 %, aunque lo haya logrado 8 de sus últimos 10. El freno es continuo de un lado al otro de la
+    línea (_p_desde_linea + MARGEN_LINEA); muy por debajo de ella ya no frena (TOPE_LIBRE) y solo se avisa
+    dónde está. Lo respeta la corrección (calibrar.Calibrador.prob, p["tope"])."""
     linea, abrio = ancla[0], ancla[1]
-    x0 = int(linea + 0.5)  # «x0 o más» es lo mismo que «más de la línea»
+    x0 = int(linea + 0.5)
     movio = f" (abrió en {abrio:g})" if abrio is not None and abrio != linea else ""
     p["linea_casa"] = linea
+    tope = round(_p_desde_linea(stat, linea, x) + MARGEN_LINEA, 3)
+    if tope < TOPE_LIBRE:
+        p["tope"] = max(0.03, tope)
     if x > x0:
-        p["tope"] = TOPE_SOBRE_LINEA
         p["tags"] = list(p.get("tags") or []) + [f"⚠ la línea de {CASA} es {linea:g}{movio}: aquí pides más"]
     else:
-        if x == x0:
-            p["tope"] = TOPE_EN_LINEA
         p["tags"] = list(p.get("tags") or []) + [f"línea de {CASA}: {linea:g}{movio}"]
 
 
@@ -268,18 +364,25 @@ def aplicar(reg, picks):
     lin = (reg or {}).get("lin") or {}
     if not jug and not lin:
         return 0, 0
+    ret = set(reg.get("ret") or ())
     k, n, fuera = reg.get("k") or K_HITO, 0, 0
     for p in picks:
         r = p.get("regla") or {}
         if p.get("clase") != "jugador" or r.get("k") != "jug":
             continue
-        filas = jug.get(f"{r['pid']}|{r['stat']}")
+        clave = f"{r['pid']}|{r['stat']}"
+        filas = jug.get(clave)
         if not filas:
             # la casa no trae precio de ese jugador en esa estadística (o ESPN todavía no lo publica);
             # si por lo menos trae su línea principal (NFL), sirve de freno
-            ancla = lin.get(f"{r['pid']}|{r['stat']}")
+            ancla = lin.get(clave)
             if ancla:
-                _frenar_con_linea(p, r["x"], ancla)
+                _frenar_con_linea(p, r["stat"], r["x"], ancla)
+            elif clave in ret:
+                # la traía y la quitó: casi siempre es que el jugador quedó en duda o fuera. Ya no se sugiere.
+                p["sin_linea"] = True
+                p["tags"] = list(p.get("tags") or []) + [f"⚠ {CASA} quitó esta apuesta: revisa si juega"]
+                fuera += 1
             continue
         fila = next((f for f in filas if f[0] == r["x"]), None)
         if not fila:

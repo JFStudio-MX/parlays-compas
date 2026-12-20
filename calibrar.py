@@ -13,9 +13,12 @@ también elige la suerte, y eso no se repite. Con todo lo ya calificado se ajust
    Parte de lo que dice la casa (h_a = h_w = 0) y solo se aleja si el historial demuestra que la historia
    de los equipos le gana. La primera semana pasó lo contrario: las joyitas de valor (la historia le ganaba
    a la casa por 6+ puntos) pegaron 38%, por debajo hasta de lo que decía la casa.
+   Las apuestas de jugador con momio real (DraftKings, desde el 20 dic) llevan su propia pendiente (h_wj) y su
+   est0 es la historia sola del jugador (est_h, antes de mezclarla con la casa): cuánto le suma la historia de
+   un jugador a lo que ya dice la casa se aprende aparte de cuánto le suma la historia de los equipos.
 
 - mercado: el tipo de apuesta ("nhl:sog", "futbol:tap:05" = más de 0.5 tiros a puerta, "nba:ml"…).
-- fuente: con momio real de la casa, de jugador, o de equipo sin momio real.
+- fuente: momio real de equipo, momio real de jugador, o sin momio real (de jugador o de equipo).
 - categoría: candado, casi candado, cada joyita o "pool" (patas de parlay).
 Los efectos de grupo se encogen hacia 0 (ridge): un grupo con pocas apuestas casi no mueve nada.
 Se vuelve a ajustar en cada corrida con todo el historial; lo reciente pesa más.
@@ -89,7 +92,20 @@ def mercado(regla, deporte):
 
 
 def fuente(real, clase):
-    return "real" if real else ("jug" if clase == "jugador" else "eq")
+    if real:
+        return "real_jug" if clase == "jugador" else "real"
+    return "jug" if clase == "jugador" else "eq"
+
+
+def _est0(r):
+    """Lo que decía la historia sola, de un pick o de un registro del historial. En las apuestas de jugador con
+    momio real es est_h (la historia del jugador antes de mezclarla con la casa): el est0 que se guardó el
+    20 dic ya traía la mezcla, y comparar esa mezcla contra la casa no decía nada."""
+    if r.get("real") and r.get("clase") == "jugador":
+        h = r.get("est_h") or (r.get("ras") or {}).get("est_h")
+        if h:
+            return h
+    return r.get("est0", r.get("est"))
 
 
 def categoria(cats):
@@ -104,10 +120,10 @@ def categoria(cats):
 
 def _rasgos(est0, deporte, regla, real, clase, cat, pc):
     """(rasgos, offset). Con momio de la casa (pc) se parte de la casa; si no, de la historia."""
-    grupos = {"dep:" + deporte: 1.0, "mer:" + mercado(regla, deporte): 1.0, "fue:" + fuente(real, clase): 1.0,
-              "cat:" + cat: 1.0}
+    fue = fuente(real, clase)
+    grupos = {"dep:" + deporte: 1.0, "mer:" + mercado(regla, deporte): 1.0, "fue:" + fue: 1.0, "cat:" + cat: 1.0}
     if pc:
-        x = {"h_a": 1.0, "h_w": _logit(est0) - _logit(pc)}
+        x = {"h_a": 1.0, ("h_wj" if fue == "real_jug" else "h_w"): _logit(est0) - _logit(pc)}
         x.update({"h_" + k: v for k, v in grupos.items()})
         return x, _logit(pc)
     z = _logit(est0)
@@ -115,7 +131,8 @@ def _rasgos(est0, deporte, regla, real, clase, cat, pc):
 
 
 def _castigo(k):
-    return {"a": 0.0, "b": 0.0, "h_a": RIDGE_SESGO, "h_w": RIDGE_CASA}.get(k, RIDGE_H if k.startswith("h_") else RIDGE)
+    return {"a": 0.0, "b": 0.0, "h_a": RIDGE_SESGO, "h_w": RIDGE_CASA,
+            "h_wj": RIDGE_CASA}.get(k, RIDGE_H if k.startswith("h_") else RIDGE)
 
 
 def _resolver(H, g):
@@ -143,8 +160,8 @@ def _resolver(H, g):
 
 def _ajustar(filas, iters=30):
     """Regresión logística con ridge (Newton). filas: [(rasgos, offset, y, peso)] -> {rasgo: coeficiente}.
-    Arranca sin corregir nada: b = 1 (la historia tal cual) y h_w = 0 (la casa tal cual)."""
-    nombres = sorted({k for x, _, _, _ in filas for k in x} | {"a", "b", "h_a", "h_w"})
+    Arranca sin corregir nada: b = 1 (la historia tal cual) y h_w = h_wj = 0 (la casa tal cual)."""
+    nombres = sorted({k for x, _, _, _ in filas for k in x} | {"a", "b", "h_a", "h_w", "h_wj"})
     idx = {k: i for i, k in enumerate(nombres)}
     d = len(nombres)
     pen = [_castigo(k) for k in nombres]
@@ -185,7 +202,7 @@ class Calibrador:
         for r in registros:
             if r.get("estado") not in ("gano", "perdio"):
                 continue
-            est0 = r.get("est0", r.get("est"))
+            est0 = _est0(r)
             f = _fecha(r.get("fecha"))
             if est0 is None or not r.get("regla") or not f:
                 continue
@@ -197,18 +214,24 @@ class Calibrador:
         self.n = len(filas)
         self.activo = self.n >= MIN_CALIFICADAS
         self.beta = _ajustar(filas) if self.activo else {}
+        # el codo puede aplanar la curva arriba de 75%, nunca voltearla: más historia a favor no puede dar menos
+        if self.beta.get("b2", 0.0) < -max(0.0, self.beta.get("b", 0.0)):
+            self.beta["b2"] = -max(0.0, self.beta.get("b", 0.0))
         self.techo = {}  # techos(examen): lo pone parlays.py; en la prueba hacia adelante se queda vacío
 
     def prob(self, p, cat="pool"):
-        """Probabilidad corregida de un pick (usa p['est0'], lo que dice la historia sola)."""
-        est0 = p.get("est0", p["est"])
+        """Probabilidad corregida de un pick (parte de lo que dice la historia sola: _est0)."""
+        est0 = _est0(p)
         if not self.activo:
             return min(est0, p.get("tope") or 1.0)
         x, o = _rasgos(est0, p["deporte"], p["regla"], p.get("real"), p["clase"], cat, casa(p))
         z = o + sum(self.beta.get(k, 0.0) * v for k, v in x.items())
         tope = TOPE
         if not p.get("real"):  # con momio real manda la casa: un -900 sí pega 88%
-            tope = min(TOPE_EQUIPO if p["clase"] == "equipo" else TOPE, self.techo.get(fuente(False, p["clase"]), TOPE))
+            if p["clase"] == "equipo":
+                tope = TOPE_EQUIPO
+            if not casa(p):  # sin ninguna referencia de la casa (ni la estimada): el techo medido en el examen
+                tope = min(tope, self.techo.get(fuente(False, p["clase"]), TOPE))
         if p.get("tope"):  # freno propio del pick: la línea principal de la casa cuando no publica precio (props_espn)
             tope = min(tope, p["tope"])
         return round(min(tope, max(0.03, _sig(z))), 3)
@@ -233,7 +256,7 @@ def prueba_adelante(registros, dias=21):
     cal = []
     for r in registros:
         f = _fecha(r.get("fecha"))
-        if f and r.get("estado") in ("gano", "perdio") and r.get("regla") and r.get("est0", r.get("est")) is not None:
+        if f and r.get("estado") in ("gano", "perdio") and r.get("regla") and _est0(r) is not None:
             cal.append((r, f.astimezone(timezone.utc)))
     por_dia = {}
     for r, f in cal:
@@ -247,13 +270,17 @@ def prueba_adelante(registros, dias=21):
         for r in por_dia[d]:
             p = dict(r)
             p.setdefault("est0", r["est"])
+            t = (r.get("ras") or {}).get("tope")
+            if t:
+                p["tope"] = t  # el freno que traía ese día (línea de la casa sin precio, props_espn)
             out.append((r, c.prob(p, categoria(r.get("cats")))))
     return out
 
 
-def techos(examen):
-    """Techo de probabilidad para lo que NO trae momio real de la casa, medido en el examen: de lo que SÍ se
-    mostró y la app habría marcado en 80% o más, cuánto pegó de verdad (más un error estándar de margen).
+def techos(examen, deportes=None):
+    """Techo de probabilidad para lo que NO trae ninguna referencia de la casa, medido en el examen: de lo que SÍ
+    se mostró y la app habría marcado en 80% o más, cuánto pegó de verdad (más un error estándar de margen).
+    deportes: los prendidos (lo de un deporte apagado ya no cuenta para el techo de lo que sí se muestra).
     Sin precio de la casa, escoger "lo más seguro de todo" también escoge la suerte: en la nube, del 3 al 20
     de dic, lo mostrado en 80–90% pegó 78% y lo de 90%+ pegó 79%. Se mide en cada corrida, así que si un día
     lo de arriba vuelve a pegar lo que dice, el techo sube solo.
@@ -263,10 +290,13 @@ def techos(examen):
     visible = lambda r: any(not c.startswith("sombra:") for c in r.get("cats") or [])
     for fue, (lo, hi) in TECHO_RANGO.items():
         ys = [r["estado"] == "gano" for r, p in examen
-              if p >= 0.80 and visible(r) and fuente(r.get("real"), r.get("clase")) == fue]
+              if p >= 0.80 and visible(r) and not casa(r) and fuente(r.get("real"), r.get("clase")) == fue
+              and (not deportes or r.get("deporte") in deportes)]
         n, g = len(ys), sum(ys)
         tasa = (g + g0) / (n + n0)
-        se = math.sqrt(tasa * (1 - tasa) / (n + n0)) if n >= TECHO_MIN_N else 0.0
+        # el margen entra poco a poco hasta TECHO_MIN_N apuestas (antes brincaba de golpe al llegar a 50, y el
+        # techo podía moverse varios puntos de una corrida a la siguiente)
+        se = math.sqrt(tasa * (1 - tasa) / (n + n0)) * min(1.0, n / TECHO_MIN_N)
         out[fue] = round(min(hi, max(lo, tasa + se)), 3)
     return out
 
