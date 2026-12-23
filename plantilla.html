@@ -394,6 +394,19 @@ button.escalon {border-radius:var(--mini);color:var(--tx)}
 .ders .lgi {padding:var(--s3);background:var(--p);border-radius:var(--rs);border:1px solid var(--rule);margin:0}
 .pl.ders {padding:0;background:none;border:0}
 .pl.tarde {grid-column:1/-1}
+.modos {display:flex;gap:var(--s2);margin-bottom:var(--s3)}
+.modos .chip {font-size:var(--sm);padding-inline:var(--s4)}
+.unaform {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3);margin-bottom:var(--s4)}
+.unaform label {display:grid;gap:5px;font-size:var(--xs);color:var(--mu)}
+.unaform :is(select,input) {width:100%;font-weight:650;color:var(--tx)}
+.una .aviso {margin:0}
+.una .res {row-gap:var(--s4)}
+.una .res b {font-size:23px}
+.cambio {display:grid;gap:var(--s3);justify-items:start}
+.cambio.w {color:inherit;border-color:var(--gold)}
+.una .legl {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:0 var(--s5)}
+.una .ops {flex-basis:100%}
+.una .lgi {margin:0;padding-block:var(--s3);border-top:1px solid var(--rule)}
 /* Filtros */
 .fpanel {display:grid;gap:var(--s4);margin-bottom:var(--s4);border:1px solid var(--line);background:var(--p);border-radius:var(--r);padding:var(--s4)}
 .fl,.facciones {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
@@ -653,6 +666,8 @@ table.t{width:100%;border-spacing:0;border-collapse:separate;text-align:left;fon
   .fl.amplia,.facciones {grid-column:1/-1}
   .fl input[type=text] {flex:1 1 195px}
   .tarde .legl {display:grid;grid-template-columns:1fr 1fr;column-gap:var(--s5)}
+  .una .res {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .unaform {grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 @media(min-width:680px) {
   .lista {grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1068,6 +1083,173 @@ function tardeHTML(){
     <button class="btn pri" id="copiartarde">Copiar lista para buscar</button></div></div>`;
 }
 
+// ---------- una por partido: una pata de cada partido del día, la combinación más probable que llega a lo que quieres cobrar
+// Las opciones (j.una) las junta jornada.py: ganador, hándicap y total con momio real. Nada de jugadores (la casa les cobra más).
+// <una-por-partido> este pedazo lo lee pruebas/una_por_partido.mjs para compararlo contra fuerza bruta
+// La probabilidad de una opción: la de la casa sin comisión; si Kalshi o Polymarket opinan (NBA), el promedio entre la casa y ellos
+// (los dos juntos cuentan como una sola opinión porque casi siempre dicen lo mismo).
+const opinion = o => { const xs = [o.ks, o.pm].filter(x => x != null); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
+const probUna = o => { const e = opinion(o); return e == null ? o.p : (o.p + e) / 2; };
+// grupos: por cada partido, sus opciones [ln(probabilidad), ln(pago), apuesta]. Busca la mayor suma de ln(probabilidad)
+// con suma de ln(pago) >= ln(objetivo) y una opción por partido. null = ni con las que más pagan alcanza.
+// Es exacto: va partido por partido guardando las combinaciones que no tienen otra más probable Y mejor pagada, y solo
+// tira las que ya no podrían ganarle a la mejor que se conoce (cota de Lagrange; sin eso serían millones).
+function mejorJornada(grupos, objetivo){
+  const EPS = 1e-12, meta = Math.log(objetivo) - 1e-9;
+  const utiles = grupos.map(xs => {  // de la que más paga a la más probable
+    const buenas = [];
+    for (const x of [...xs].sort((a, b) => b[1] - a[1] || b[0] - a[0])) if (!buenas.length || x[0] > buenas[buenas.length - 1][0] + EPS) buenas.push(x);
+    return buenas;
+  });
+  const sumar = ops => ({ops, lp: ops.reduce((a, x) => a + x[0], 0), ld: ops.reduce((a, x) => a + x[1], 0)});
+  const elegir = lam => sumar(utiles.map(xs => xs.reduce((a, b) => b[0] + lam * b[1] > a[0] + lam * a[1] ? b : a)));
+  const probables = sumar(utiles.map(xs => xs[xs.length - 1]));
+  if (probables.ld >= meta) return probables;  // las más probables ya pagan lo que quieres
+  let conocida = sumar(utiles.map(xs => xs[0]));  // la que más paga
+  if (conocida.ld < meta) return null;
+  let lo = 0, hi = 1;
+  while (hi < 1e6 && elegir(hi).ld < meta) hi *= 2;
+  for (let i = 0; i < 40; i++){
+    const mid = (lo + hi) / 2, x = elegir(mid);
+    if (x.ld >= meta){ hi = mid; if (x.lp > conocida.lp) conocida = x; } else lo = mid;
+  }
+  // lo más que todavía pueden dar los partidos que faltan: en pago, y en probabilidad si cada unidad de pago vale hi
+  const pagoResto = [0], cotaResto = [0];
+  for (const xs of [...utiles].reverse()){
+    pagoResto.unshift(pagoResto[0] + xs[0][1]);
+    cotaResto.unshift(cotaResto[0] + Math.max(...xs.map(x => x[0] + hi * x[1])));
+  }
+  let estados = [{lp: 0, ld: 0}];
+  utiles.forEach((xs, i) => {
+    const nuevos = [];
+    for (const e of estados) for (const x of xs){
+      const lp = e.lp + x[0], ld = e.ld + x[1];
+      if (ld + pagoResto[i + 1] < meta || lp + cotaResto[i + 1] + hi * (ld - meta) < conocida.lp - 1e-9) continue;
+      nuevos.push({lp, ld, x, antes: e});
+    }
+    nuevos.sort((a, b) => b.ld - a.ld || b.lp - a.lp);
+    let tope = -Infinity;
+    estados = nuevos.filter(e => e.lp > tope + EPS && ((tope = e.lp), true));
+  });
+  const fin = estados[estados.length - 1];  // la más probable de las que llegan
+  if (!fin || fin.lp <= conocida.lp) return conocida;
+  const ops = [];
+  for (let e = fin; e.x; e = e.antes) ops.unshift(e.x);
+  return sumar(ops);
+}
+// por si la casa paga menos: UN solo cambio de pata que sube el pago hasta `piso` perdiendo lo menos posible de probabilidad
+// (si con uno no se llega al piso, el que más lo sube). null = no hay ninguna opción que pague más.
+function cambioJornada(grupos, boleto, piso){
+  let mejor = null;
+  boleto.ops.forEach((a, i) => {
+    for (const b of grupos[i]){
+      if (b[1] <= a[1] + 1e-12) continue;
+      const c = {i, a, b, lp: boleto.lp - a[0] + b[0], ld: boleto.ld - a[1] + b[1]};
+      c.llega = c.ld >= Math.log(piso) - 1e-9;
+      if (!mejor || c.llega > mejor.llega || (c.llega === mejor.llega && (c.llega ? c.lp > mejor.lp : c.ld > mejor.ld))) mejor = c;
+    }
+  });
+  return mejor;
+}
+// </una-por-partido>
+
+let UNA = {modo: 'armados', liga: '', dia: '', monto: 10, meta: 10000, fuera: [], ...guardado('parlay_una_v1', {})};
+const guardarUna = () => guardarPref('parlay_una_v1', UNA);
+const modoUna = () => st.tab === 'parlays' && UNA.modo === 'una';
+const idUna = (j, o) => `u|${j.id}|${o.fam}`;
+UNA.fuera = UNA.fuera.filter(id => J[id.split('|')[1]]);
+// con la misma forma que las demás apuestas, para que entren a Mi parlay y se califiquen igual
+for (const j of D.juegos) for (const o of j.una || []) P[idUna(j, o)] = {id: idUna(j, o), una: true, juego: j.id, deporte: j.tipo, liga: j.liga_nombre,
+  clase: 'equipo', fam: o.fam, lado: o.lado, texto: o.t, apuesta: o.t, sub: o.sub, quien: o.lado ? j[o.lado].nombre : 'Partido', momio: o.m, real: true,
+  est: probUna(o), p_mkt: o.p, justo: amer(1 / probUna(o)), regla: o.r, k: o.k, tags: [], n: 0, hits: 0, ks: o.ks, pm: o.pm,
+  ...(o.pa ? {pa: {est: Math.min(.99, probUna(o) + o.pa), extra: o.pa}} : {})};
+
+function unaJornada(){  // la liga y el día elegidos (o los primeros que haya) con sus partidos
+  const js = vivos().filter(j => j.una?.length).sort((a, b) => a.t - b.t);
+  const ligas = [...new Set(js.map(j => j.liga_nombre))].sort((a, b) => {
+    const dep = l => ORDEN_DEP.indexOf(js.find(j => j.liga_nombre === l).tipo);
+    return dep(a) - dep(b);
+  });
+  const liga = ligas.includes(UNA.liga) ? UNA.liga : ligas[0];
+  const deLiga = js.filter(j => j.liga_nombre === liga), dias = [...new Set(deLiga.map(j => j.dl))];
+  const dia = dias.includes(UNA.dia) ? UNA.dia : dias[0];
+  return {js, ligas, liga, deLiga, dias, dia, juegos: deLiga.filter(j => j.dl === dia),
+    sinMomio: vivos().filter(j => j.liga_nombre === liga && j.dl === dia && !j.una?.length)};
+}
+let UNA_LISTO = null, UNA_LLAVE = null;
+function unaBoleto(){
+  const {liga, dia, juegos, sinMomio} = unaJornada();
+  const llave = [liga, dia, UNA.monto, UNA.meta, CASA_SEL, juegos.map(j => j.id), UNA.fuera].join('|');
+  if (llave === UNA_LLAVE) return UNA_LISTO;
+  UNA_LLAVE = llave;
+  const fuera = new Set(UNA.fuera);
+  const conOpciones = juegos.map(j => [j, j.una.map(o => P[idUna(j, o)]).filter(p => !fuera.has(p.id))]);
+  const grupos = conOpciones.filter(([, ps]) => ps.length).map(([, ps]) => ps.map(p => [Math.log(estDe(p)), Math.log(dec(p.momio)), p]));
+  const x = UNA_LISTO = {liga, dia, juegos, sinMomio, quitados: conOpciones.filter(([, ps]) => !ps.length).map(([j]) => j), nada: !grupos.length,
+    mal: !(UNA.monto > 0 && UNA.meta > UNA.monto)};
+  if (x.nada || x.mal) return x;
+  x.maximo = UNA.monto * grupos.reduce((a, xs) => a * Math.exp(Math.max(...xs.map(o => o[1]))), 1);
+  const b = mejorJornada(grupos, UNA.meta / UNA.monto);
+  if (!b) return x;
+  x.boleto = b;
+  // cada pata que tu casa pague ~1% menos se va multiplicando: con 15 patas el boleto baja ~14%
+  const baja = Math.max(.05, 1 - Math.pow(.99, b.ops.length)), pago = Math.exp(b.ld);
+  x.cambio = cambioJornada(grupos, b, (1 - UNA.meta / UNA.monto / pago < baja ? UNA.meta / UNA.monto : pago) / (1 - baja));
+  return x;
+}
+const unaLegs = conCambio => { const {boleto, cambio} = unaBoleto(); return boleto.ops.map((x, i) => (conCambio && cambio.i === i ? cambio.b : x)[2]); };
+function opinionHTML(p){
+  if (opinion(p) == null) return '';
+  return `<span class="ops ${Math.abs(opinion(p) - p.p_mkt) >= .03 ? 'w' : ''}">${[['Casa', p.p_mkt], ['Kalshi', p.ks], ['Polymarket', p.pm]].filter(([, x]) => x != null).map(([n, x]) => `${n} ${pct(x)}`).join(' · ')}</span>`;
+}
+const modosHTML = () => `<div class="modos" role="group" aria-label="Cómo armar">${[['armados', 'Armados'], ['una', 'Una por partido']].map(([k, t]) =>
+  `<button class="chip ${UNA.modo === k ? 'on' : ''}" data-una-modo="${k}" aria-pressed="${UNA.modo === k}">${t}</button>`).join('')}</div>`;
+const montoTxt = n => '$' + n.toLocaleString('es-MX', {maximumFractionDigits: 2});
+function unaHTML(){
+  const x = unaJornada();
+  if (!x.ligas.length) return `<div class="vacio">Ahorita no hay partidos por jugar con momio de la casa.</div>`;
+  const op = (v, t, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`;
+  const cual = d => { const j = x.deLiga.find(j => j.dl === d); return `${j.dia === 'Hoy' || j.dia === 'Mañana' ? j.dia : d} (${x.deLiga.filter(j => j.dl === d).length})`; };
+  return `<div class="unaform">
+    <label>Liga<select data-una="liga" data-f="una-liga">${x.ligas.map(l => op(l, l, x.liga)).join('')}</select></label>
+    <label>Día y partidos<select data-una="dia" data-f="una-dia">${x.dias.map(d => op(d, cual(d), x.dia)).join('')}</select></label>
+    <label>Meto<input type="text" data-una="monto" data-f="una-monto" value="${montoTxt(UNA.monto)}" inputmode="decimal" autocomplete="off"></label>
+    <label>Quiero cobrar<input type="text" data-una="meta" data-f="una-meta" value="${montoTxt(UNA.meta)}" inputmode="decimal" autocomplete="off"></label>
+  </div><div id="una-res">${unaResHTML()}</div>`;
+}
+function unaResHTML(){
+  const x = unaBoleto(), casa = CASAS.includes(CASA_SEL) ? CASA_SEL : 'tu casa', nombres = js => js.map(j => esc(nomJuego(j))).join(', ');
+  const notas = (x.sinMomio.length ? `<p class="d">Sin momio completo todavía, no entra${x.sinMomio.length > 1 ? 'n' : ''}: ${nombres(x.sinMomio)}.</p>` : '')
+    + (UNA.fuera.length ? `<p class="d">Quitaste ${UNA.fuera.length} opci${UNA.fuera.length > 1 ? 'ones' : 'ón'}${x.quitados.length ? ` (sin pata: ${nombres(x.quitados)})` : ''} · <button class="link" data-una-rest="1">regresarlas</button></p>` : '');
+  if (x.mal) return `<div class="aviso w">Pon cuánto metes y cuánto quieres cobrar (más de lo que metes).</div>`;
+  if (x.nada) return `<div class="pl una"><div><p class="d">Quitaste todas las opciones de este día.</p>${notas}</div></div>`;
+  if (!x.boleto) return `<div class="pl una"><div><h3>No alcanza</h3><p class="d">Con una pata por partido, lo más que se puede cobrar con ${montoTxt(UNA.monto)} son <b>${pesos(x.maximo)}</b>. Para llegar a ${pesos(UNA.meta)} tendrías que meter ${pesos(Math.ceil(UNA.monto * UNA.meta / x.maximo))} o más.</p>${notas}</div></div>`;
+  const legs = unaLegs().sort((a, b) => J[a.juego].t - J[b.juego].t), n = legs.length;
+  const d = Math.exp(x.boleto.ld), cobra = UNA.monto * d, prob = Math.exp(x.boleto.lp), aguanta = v => Math.max(0, Math.floor((1 - UNA.meta / v) * 100));
+  const conOpinion = legs.filter(p => opinion(p) != null), segun = f => legs.reduce((a, p) => a * (f(p) + estDe(p) - p.est), 1);  // con el mismo Pago Anticipado
+  const celda = (txt, pr) => pr >= .25 ? `<div>${txt}<b>${frecuencia(pr)}</b></div>` : `<div>${txt} 1 de cada<b>${Math.round(1 / pr).toLocaleString('es-MX')}</b></div>`;
+  const viejos = Math.floor((AHORA - new Date(D.generado)) / 6e4);
+  const quien = [legs.some(p => p.ks != null) && 'Kalshi', legs.some(p => p.pm != null) && 'Polymarket'].filter(Boolean).join(' y ');
+  const c = x.cambio, bono = bonoTarde(n), hora = new Date(D.generado), primera = J[legs[0].juego];
+  const pata = p => `<b>${esc(textoPata(p))}</b> (${fmtM(p.momio)})`;
+  return `<div class="pl una"><div><h3>${n} pata${n > 1 ? 's' : ''} <span>· ${esc(x.liga)} · ${esc(x.dia)}</span></h3>
+      <p class="d">Momio total <b>${fmtM(amer(d))}</b>. Métela antes de las <b>${primera.hora}</b>. Momios de ${esc(primera.momios?.casa || 'DraftKings')} de las ${dos(hora.getHours())}:${dos(hora.getMinutes())}${hora.toDateString() === AHORA.toDateString() ? '' : ' del ' + fechaCorta(D.generado)}${viejos >= 30 ? `<span class="w">, ya pueden haber cambiado${SERVIDOR ? ': dale a Actualizar' : ''}</span>` : ''}.${cobra > UNA.meta * 1.5 ? ` Las más probables ya pagan más de lo que pediste.` : ''}</p>${notas}</div>
+    <div class="res"><div>Con ${montoTxt(UNA.monto)} cobras<b>${pesos(cobra)}</b></div>${celda('Pega', prob)}
+      ${conOpinion.length ? celda('La casa sola diría', segun(p => p.p_mkt)) + celda(`${quien}${conOpinion.length < n ? ` (${conOpinion.length} de ${n} patas)` : ''},`, segun(p => opinion(p) ?? p.p_mkt)) : `<div>Cada pata, en promedio<b>${pct(Math.pow(prob, 1 / n))}</b></div>`}</div>
+    ${bono ? `<p class="d">Sin contar bono. Con el de ${Math.round(bono * 100)}% que dio Playdoit el 2 dic cobrarías ${pesos(UNA.monto * (1 + (d - 1) * (1 + bono)))}: revisa que te salga en el boleto.</p>` : ''}
+    <div class="aviso w cambio"><p><b>Por si ${esc(casa)} paga menos.</b> ${aguanta(cobra) ? `Este boleto llega a ${pesos(UNA.meta)} aunque el momio total salga hasta ${aguanta(cobra)}% más bajo.` : `Este boleto va justo: si el momio total sale tantito más bajo, ya no llega a ${pesos(UNA.meta)}.`}
+      ${c ? `Si no te alcanza, cambia ${pata(c.a[2])} por ${pata(c.b[2])} en ${esc(nomJuego(J[c.a[2].juego]))}: pagaría ${pesos(UNA.monto * Math.exp(c.ld))}, aguanta hasta ${aguanta(UNA.monto * Math.exp(c.ld))}% menos y pega ${frecuencia(Math.exp(c.lp))}.` : 'No hay otra opción que pague más.'}</p>
+      ${c ? '<button class="btn chico" data-una-cargar="1">Cargar con el cambio</button>' : ''}</div>
+    <div class="legl">${legs.map(p => legHTML(p, {excluir: true, quitar: 'una-quitar', mismoDia: true, nota: opinionHTML(p)})).join('')}</div>
+    <button class="btn pri" data-una-cargar="0">Cargar en mi parlay</button></div>`;
+}
+const unaGuia = () => `<p class="intro">Una apuesta de cada partido del día. De todas las combinaciones que llegan a lo que quieres cobrar, sale la más probable.</p><ul>
+  <li><b>Solo ganador, hándicap y total</b> con momio real. Las apuestas de jugador no entran: la casa se queda con más y en un boleto largo se nota.</li>
+  <li><b>La probabilidad</b> es la de la casa sin su comisión, más el Pago Anticipado si tu casa lo tiene. En NBA se promedia con lo que dicen <b>Kalshi y Polymarket</b>, dos mercados donde la gente se apuesta entre sí. En amarillo, las patas donde no coinciden con la casa por 3 puntos o más.</li>
+  <li><b>Líneas enteras</b> (total 224, hándicap -7) no entran: si cae exacto se anula la pata y el boleto ya no llega.</li>
+  <li><b>×</b> quita esa opción y rearma con otra del mismo partido.</li>
+  <li>Si tu casa paga bastante menos, sube «Quiero cobrar» y se rearma completo. Los filtros de las otras pestañas no aplican aquí.</li></ul>`;
+
 // ---------- derechas: una sola apuesta al ganador, donde la casa cobra menos ya contando el Pago Anticipado
 // (igual que mercados.derechas en Python)
 const DERECHA_MOMIO = [-200, 400];
@@ -1077,7 +1259,7 @@ const valorDerecha = p => probDerecha(p) * dec(p.momio) - 1;
 function derechasLista(max = 8, minimo = -.04, maxDep = 4){
   const mejor = {};
   for (const p of Object.values(P)){
-    if ((p.fam !== 'ml_L' && p.fam !== 'ml_V') || !p.real || !p.momio || !p.p_mkt || p.directo || p.sesgo_liga || p.frio) continue;
+    if ((p.fam !== 'ml_L' && p.fam !== 'ml_V') || !p.real || !p.momio || !p.p_mkt || p.directo || p.una || p.sesgo_liga || p.frio) continue;
     if (p.momio < DERECHA_MOMIO[0] || p.momio > DERECHA_MOMIO[1] || !pasaFiltro(p)) continue;
     const v = valorDerecha(p);
     if (v >= minimo && (!mejor[p.juego] || v > mejor[p.juego][0])) mejor[p.juego] = [v, p];
@@ -1516,10 +1698,10 @@ function legHTML(p, opts = {}){
     ${avatar(p, 32)}
     <div class="t">${esc(textoPata(p))}</div>
     <div class="mo ${momioReal(p) ? '' : 'aprox'}">${momioReal(p) ? '' : '≈'}${fmtM(m)}<small>${pct(estDe(p))}</small></div>
-    ${opts.excluir ? `<button class="ex" data-excluir="${p.id}" aria-label="Quitar la pata y rearmar" title="Quitar y rearmar">×</button>` : ''}
+    ${opts.excluir ? `<button class="ex" data-${opts.quitar || 'excluir'}="${p.id}" aria-label="Quitar la pata y rearmar" title="Quitar y rearmar">×</button>` : ''}
     <div class="m">
-      <span class="dep ${p.deporte}">${DEP[p.deporte]}</span><span class="cuando">${esc(cuando(j, true))}</span>
-      ${partidoHTML(j, 13)}${p.joya ? '<span class="tag w">Joyita</span>' : ''}${p.pa && paActivo(p.deporte) ? '<span class="tag w">PA</span>' : ''}
+      ${opts.mismoDia ? `<span class="cuando">${j.hora}</span>` : `<span class="dep ${p.deporte}">${DEP[p.deporte]}</span><span class="cuando">${esc(cuando(j, true))}</span>`}
+      ${partidoHTML(j, 13)}${p.joya ? '<span class="tag w">Joyita</span>' : ''}${p.pa && paActivo(p.deporte) ? '<span class="tag w">PA</span>' : ''}${opts.nota || ''}
     </div>
     ${opts.porque ? `<details class="pq" id="pq-${opts.grupo}-${p.id}"><summary>Por qué entró${p.alerta ? '<span class="w"> · Con aviso</span>' : ''}</summary>${porQue(p)}</details>` : ''}
   </div>`;
@@ -1620,7 +1802,7 @@ function comboHTML(c){
 }
 
 // ---------- panel de filtros
-const aplicaFiltro = () => ['partidos', 'candados', 'joyitas', 'parlays'].includes(st.tab);
+const aplicaFiltro = () => ['partidos', 'candados', 'joyitas', 'parlays'].includes(st.tab) && !modoUna();
 function resumenFiltros(){
   const xs = [];
   if (FILT.q) xs.push(`"${FILT.q}"`);
@@ -1680,6 +1862,8 @@ function vista(){
         + (cs.length ? `<div class="lista">${cs.map(comboHTML).join('')}</div>` : `<div class="vacio">Ninguna con estos filtros.</div>`);
     }
     m.innerHTML = html;
+  } else if (modoUna()){
+    m.innerHTML = encabezado('Parlays', null, guia('una', unaGuia(), 'Cómo se arma')) + modosHTML() + unaHTML();
   } else if (st.tab === 'parlays'){
     const js = vivos().filter(j => (st.dep === 'todos' || j.tipo === st.dep) && (st.dia === 'todos' || j.dia === st.dia));
     const quedanHoy = vivos().filter(j => j.dia === 'Hoy' && (st.dep === 'todos' || j.tipo === st.dep)).length;
@@ -1694,7 +1878,7 @@ function vista(){
       vacio = `Ya no quedan partidos hoy (son las ${horaAhora()}).${man ? ` Mañana hay ${man}: dale al filtro "Mañana".` : ''}`;
     }
     const explicacion = `<p class="intro">Se arman al momento para maximizar la probabilidad dentro de cada objetivo de pago. Pueden mezclar deportes, con una pata por partido. Quedan fuera los volados y los mercados fríos. Usa × para sustituir una pata y ajusta los momios aproximados (≈) en Mi parlay.</p>`;
-    m.innerHTML = filtroHTML() + encabezado('Parlays', PLS.length, guia('parlays', explicacion + como(), 'Cómo se arman')) + alcance
+    m.innerHTML = filtroHTML() + encabezado('Parlays', PLS.length, guia('parlays', explicacion + como(), 'Cómo se arman')) + modosHTML() + alcance
       + (D.odds_txt ? `<div class="aviso">${esc(D.odds_txt)}</div>` : '') + tardeHTML() +
       (PLS.length ? `<div class="lista pls">${PLS.map((pl, k) => {
         const legs = pl.legs.map(i => P[i]).sort((a, b) => J[a.juego].t - J[b.juego].t);
@@ -2765,6 +2949,7 @@ function render(){
   $('#filtros').innerHTML = `<div class="frow deps" role="group" aria-label="Deporte">${deps.map(fichaDep).join('')}</div>`
     + (enTabVivo ? '' : `<div class="frow dias" role="group" aria-label="Día">${dias.map(fichaDia).join('')}</div>`);
   $('#filtros').scrollLeft = anteriorX;
+  $('.tabsrow').classList.toggle('sinfiltro', modoUna());  // «Una por partido» trae su propia liga y su propio día
   $('#casabtn').setAttribute('aria-label','Casa de apuestas · ' + CASA_SEL);
   // casa: botón con ícono que despliega la lista (cambia el Pago Anticipado)
   $('#casabtn').innerHTML = `${ic('casa')}<span class="tl">${esc(GENTE && CASA_SEL === 'Sin PA' ? 'Tu casa' : CASA_SEL)}</span>${ic('abajo', 'car')}`;
@@ -2800,7 +2985,7 @@ function render(){
   $('#filbtn2').classList.toggle('sinfiltro', !aplicaFiltro());
   const abiertos = [...document.querySelectorAll('.juego.open')].map(e => e.id);
   const desplegados = [...document.querySelectorAll('details[open][id]')].map(e => e.id);
-  const clave = [st.tab, st.dep, st.dia, st.juego, st.eq, st.jg].join('|');
+  const clave = [st.tab, st.dep, st.dia, st.juego, st.eq, st.jg, modoUna()].join('|');
   const misma = clave === vistaPrevia, y = scrollY;
   const foco = enfocado?.dataset.f;
   const desplazamientos = misma ? [...document.querySelectorAll('.eq-chips,.tscroll,.vts,.tira')].map(e=>e.scrollLeft) : [];
@@ -2956,7 +3141,7 @@ function copiarTexto(btn, texto, aviso){
 document.addEventListener('click', async e => {
   if (!SERVIDOR && e.target.id === 'respaldar') return respaldar(e.target);
   if (!SERVIDOR && e.target.id === 'restaurar') return restaurar();
-  const t = e.target.closest('#copiartarde,#cerrar-hoja,[data-aplicar],[data-add],[data-combo],[data-dep],[data-dia],[data-tab],[data-toggle],[data-quitar],[data-cargar],[data-res],[data-borrar],[data-cubrir],[data-excluir],[data-restablecer],[data-fset],[data-fmulti],[data-flimpiar],[data-ejemplo],[data-fabrir],[data-trslug],[data-monto],#copiar,#vaciar,#fab,#hoy,#lometi,#r-ok,#r-no,#filbtn,#completar,#act,#ia-ir,#ia-borrar,#tr-ir,#imagen,#velo,[data-juego],[data-volver],[data-mas],#filbtn2,#casabtn,[data-casa],[data-eq],[data-jg],[data-seguir],[data-liga],#vact');
+  const t = e.target.closest('#copiartarde,#cerrar-hoja,[data-aplicar],[data-add],[data-combo],[data-dep],[data-dia],[data-tab],[data-toggle],[data-quitar],[data-cargar],[data-res],[data-borrar],[data-cubrir],[data-excluir],[data-restablecer],[data-fset],[data-fmulti],[data-flimpiar],[data-ejemplo],[data-fabrir],[data-trslug],[data-monto],#copiar,#vaciar,#fab,#hoy,#lometi,#r-ok,#r-no,#filbtn,#completar,#act,#ia-ir,#ia-borrar,#tr-ir,#imagen,#velo,[data-juego],[data-volver],[data-mas],#filbtn2,#casabtn,[data-casa],[data-eq],[data-jg],[data-seguir],[data-liga],#vact,[data-una-modo],[data-una-quitar],[data-una-rest],[data-una-cargar]');
   if (!t) return;
   if (t.hasAttribute('data-aplicar')) { st.filtro=false; render(); scrollTo(0,0); return; }
   if (t.id === 'copiartarde') {
@@ -2966,6 +3151,14 @@ document.addEventListener('click', async e => {
     return;
   }
   if (t.id === 'vact') { refrescarVivo(true); return; }
+  if (t.dataset.unaModo) { UNA.modo = t.dataset.unaModo; guardarUna(); render(); return; }
+  if (t.dataset.unaQuitar) { UNA.fuera.push(t.dataset.unaQuitar); guardarUna(); pintarUna(); return; }
+  if (t.dataset.unaRest) { UNA.fuera = []; guardarUna(); pintarUna(); return; }
+  if (t.dataset.unaCargar) {
+    const visto = UNA_LISTO; fechar();
+    if (unaBoleto() !== visto) { render(); alertaGeneral('El boleto acaba de cambiar (empezó un partido o moviste los números). Revísalo y vuelve a cargarlo.'); return; }
+    cargarParlay(unaLegs(t.dataset.unaCargar === '1').map(p => p.id), UNA.monto); return;
+  }
   const aqui = () => ({tab: st.tab, juego: st.juego, eq: st.eq, jg: st.jg, y:scrollY,
     abiertos:[...document.querySelectorAll('#main details[open][id]')].map(el=>el.id)});
   if (t.dataset.eq) { PILA.push(aqui()); Object.assign(st, {tab: 'equipos', eq: t.dataset.eq, jg: null, juego: null, mas: false}); render(); scrollTo(0, 0); return; }
@@ -2990,7 +3183,7 @@ document.addEventListener('click', async e => {
   if (t.id === 'imagen') { compartirImagen(t); return; }
   if (t.id === 'velo' || t.id === 'cerrar-hoja') { hoja(false); return; }
   if (t.dataset.monto) { apuesta = +t.dataset.monto; guardar(); pintarImportes($('#apuesta')); return; }
-  if (t.id === 'hoy') { fechar(); Object.assign(st,{dia:'Hoy',tab:'parlays',juego:null,eq:null,jg:null,mas:false}); PILA=[]; render(); scrollTo(0, 0); }
+  if (t.id === 'hoy') { fechar(); UNA.modo = 'armados'; Object.assign(st,{dia:'Hoy',tab:'parlays',juego:null,eq:null,jg:null,mas:false}); PILA=[]; render(); scrollTo(0, 0); }
   else if (t.id === 'filbtn') { st.filtro = !st.filtro; render(); if(st.filtro) scrollTo(0,0); }
   else if (t.dataset.fset) { const [k, v] = t.dataset.fset.split('|'); FILT[k] = k === 'minProb' ? +v : v; guardarFiltros(); render(); }
   else if (t.dataset.fmulti) { const [k, v] = t.dataset.fmulti.split('|'); FILT[k] = FILT[k].includes(v) ? FILT[k].filter(x => x !== v) : [...FILT[k], v]; guardarFiltros(); render(); }
@@ -3011,17 +3204,7 @@ document.addEventListener('click', async e => {
   }
   else if (t.dataset.toggle) document.getElementById('j' + t.dataset.toggle).classList.toggle('open');
   else if (t.dataset.quitar) { const [l] = slip.splice(+t.dataset.quitar, 1); guardar(); actualizarSeleccion([l.id]); }
-  else if (t.dataset.cargar) {
-    const previos = slip.map(l=>l.id);
-    registrando = false; msgCompletar = ''; slip = [];
-    const pl = PLS[+t.dataset.cargar];
-    if (pl.monto) apuesta = pl.monto;
-    pl.legs.forEach(id => agregar(id, false, true));
-    actualizarSeleccion(previos.concat(pl.legs));
-    pintarImportes($('#apuesta'));
-    $('#slip').scrollTop=0;
-    if (movil.matches) hoja(true);
-  }
+  else if (t.dataset.cargar) { const pl = PLS[+t.dataset.cargar]; cargarParlay(pl.legs, pl.monto); }
   else if (t.id === 'completar') {
     metaCompletar = $('#meta').value;
     completar();
@@ -3089,6 +3272,17 @@ document.addEventListener('click', async e => {
   else if (t.id === 'tr-ir') buscarTR();
   else if (t.dataset.trslug) leerTR(t.dataset.trslug);
 });
+function cargarParlay(ids, monto){  // reemplaza lo que haya en Mi parlay
+  const previos = slip.map(l=>l.id);
+  registrando = false; msgCompletar = ''; slip = [];
+  if (monto) apuesta = monto;
+  ids.forEach(id => agregar(id, false, true));
+  actualizarSeleccion(previos.concat(ids));
+  pintarImportes($('#apuesta'));
+  $('#slip').scrollTop=0;
+  if (movil.matches) hoja(true);
+}
+function pintarUna(){ if ($('#una-res')) $('#una-res').innerHTML = unaResHTML(); }  // solo el boleto: no toca los campos donde estás escribiendo
 function alertaSlip(msg){ const f = document.querySelector('.form') || $('#slip .acc'); if (f){ let a = f.querySelector('.aviso'); if (!a){ a = document.createElement('div'); a.className = 'aviso no ancho'; a.setAttribute('role','alert'); f.appendChild(a); } a.textContent = msg; a.scrollIntoView({block:'nearest'}); } }
 function alertaGeneral(msg){ const m = $('#main'); const a = document.createElement('div'); a.className = 'aviso no'; a.style.marginBottom = '12px'; a.textContent = msg; m.prepend(a); }
 function recalcularCobertura(t, normalizar = false){
@@ -3107,7 +3301,12 @@ function recalcularCobertura(t, normalizar = false){
 }
 let tFiltro = null;
 document.addEventListener('input', e => {
-  if (e.target.dataset.f === 'q'){ FILT.q = e.target.value; guardarFiltros(); clearTimeout(tFiltro); tFiltro = setTimeout(render, 250); }
+  const campo = e.target.dataset.una;
+  if (campo === 'monto' || campo === 'meta'){
+    UNA[campo] = parseFloat(e.target.value.replace(/[^\d.]/g, '')) || 0;
+    clearTimeout(tFiltro); tFiltro = setTimeout(() => { guardarUna(); pintarUna(); }, 250);
+  }
+  else if (e.target.dataset.f === 'q'){ FILT.q = e.target.value; guardarFiltros(); clearTimeout(tFiltro); tFiltro = setTimeout(render, 250); }
   else if (e.target.dataset.f === 'qeq'){ st.qeq = e.target.value; clearTimeout(tFiltro); tFiltro = setTimeout(render, 250); }
   else if (e.target.dataset.f === 'nombre'){ PERFIL.nombre = e.target.value.trim(); guardarPerfil(); }
   else if (e.target.id === 'ia-q') IA.q = e.target.value;
@@ -3124,7 +3323,10 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.mi) {
+  if (t.dataset.una === 'liga') { Object.assign(UNA, {liga: t.value, dia: ''}); guardarUna(); render(); }
+  else if (t.dataset.una === 'dia') { UNA.dia = t.value; guardarUna(); render(); }
+  else if (t.dataset.una) t.value = montoTxt(UNA[t.dataset.una]);
+  else if (t.dataset.mi) {
     const v = leerMomio(t.value);
     const l = slip[+t.dataset.mi];
     if (Math.abs(v) >= 100) { l.momio = v; l.aprox = false; if (l.directo) l.fijo = true; }  // en vivo: ya no lo mueve la actualización
@@ -3143,7 +3345,7 @@ document.addEventListener('change', e => {
 document.addEventListener('click', e => {
   // composedPath: el botón que tocaste ya pudo ser reemplazado por render(), así que se revisa la ruta original del clic
   const dentro = sel => e.composedPath().some(n => n.matches && n.matches(sel));
-  if (innerWidth <= 980 && $('#slip').classList.contains('abierta') && !dentro('#slip,#fab,[data-add],[data-cargar],[data-combo],.visor')) hoja(false);
+  if (innerWidth <= 980 && $('#slip').classList.contains('abierta') && !dentro('#slip,#fab,[data-add],[data-cargar],[data-una-cargar],[data-combo],.visor')) hoja(false);
   if (st.mas && !dentro('#nav,#mas')) { menuMas(false); }
   if (st.casa && !dentro('.casawrap')) menuCasa(false);
   if (!dentro('#hora-datos') && $('#hora-datos')?.open) $('#hora-datos').open = false;

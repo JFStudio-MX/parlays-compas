@@ -24,6 +24,7 @@ import calibrar
 import contexto
 import envivo
 import historial
+import jornada
 import mercados
 import modelo
 import props_espn
@@ -721,6 +722,15 @@ def main():
     equipos, jugadores, rivales = perfiles.armar([g for g in juegos if g["tipo"] != "ufc"], calendarios, recs_equipo,
                                         lesiones, historial.calificadas())
 
+    # «Una por partido»: las opciones de equipo con momio real de cada partido (y Kalshi/Polymarket en NBA).
+    # Va antes de recortar g["picks"]. Si falla, la página sale igual sin ese modo.
+    try:
+        n_una = jornada.armar(juegos, PICKS)
+        if n_una:
+            print(f"   Segunda opinión (Kalshi y Polymarket): {n_una} opciones de NBA")
+    except Exception as e:
+        print(f"   (una por partido: {e})")
+
     # picks que van en la página
     usados = {p["id"] for p in cand_final + joy_final + pool}
     for c in combos:
@@ -743,7 +753,8 @@ def main():
     for i in usados:  # firma de cada apuesta: con ella la página califica lo que alguien registró en su cel
         PICKS[i]["k"] = historial.firma(historial.clave(PICKS[i]))
     try:
-        historial.apuntar_vistos([PICKS[i] for i in usados], J, ahora)
+        una = [{"juego": g["id"], "regla": o["r"]} for g in juegos for o in g.get("una") or []]
+        historial.apuntar_vistos([PICKS[i] for i in usados] + una, J, ahora)
     except Exception as e:
         print(f"   (no pude apuntar lo de la página: {e})")
     reales = [PICKS[i] for i in usados if PICKS[i].get("casa_prop") == props_espn.CASA]

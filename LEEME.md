@@ -44,6 +44,7 @@ Datos gratis de ESPN: momios de DraftKings, resultados, jugadas, lesiones, pron�
   - Cada tarjeta dice cuántas veces pega ("4 de cada 10") y, cuando ya haya resultados, cuántos ha pegado ese parlay desde el ajuste.
   - **Derechas con valor** (abajo de los parlays): una sola apuesta al ganador, de -200 a +400. Contra la casa la historia de los equipos no ha encontrado valor, así que el valor sale del Pago Anticipado de tu casa y del precio: cada una dice la probabilidad con PA y "vale la pena si te pagan +X o más" (compáralo con el momio de tu casa).
   - **Qué ha pegado y qué no** (hasta abajo): los tipos de apuesta que más y menos han pegado, y los que quedaron fuera de los parlays por fríos.
+- **Parlays → Una por partido** (desde el 23 dic): eliges liga, día, cuánto metes y cuánto quieres cobrar, y sale el boleto con una pata de cada partido que llega a esa paga con la mayor probabilidad (ver "Una por partido" abajo).
 - **En vivo** (desde el 2 dic): los partidos que ya empezaron, con marcador, reloj y momios en vivo de ganador, hándicap y total. Tocas un momio y entra a Mi parlay (se puede mezclar con lo que no ha empezado).
   - Los momios son de "DraftKings - Live Odds" vía ESPN (`envivo.py`). Cada corrida (cada 15 min en la versión de los compas) deja la foto del momento; con la pestaña abierta, el navegador le vuelve a preguntar a ESPN cada ~45 s, así que no hay que esperar la corrida.
   - En las demás pestañas solo se revisa el marcador cada 5 min (para la tira roja de arriba de Partidos y el contador). Con la página escondida no se pide nada.
@@ -231,6 +232,8 @@ Mándale el parlay como lo metiste (casa, monto, momio total y cada pata). Lo ag
 | `perfiles.py` | Perfiles de equipos y jugadores, resultados de la temporada y tablas (pestaña Equipos). |
 | `calibrar.py` | Corrección con el historial: aprende cuánto se pasa cada deporte, tipo de apuesta y categoría. También el examen sin trampa y los "fríos". |
 | `props_espn.py` | Momios reales de DraftKings para las apuestas de jugador (gratis, de ESPN): precio, probabilidad de la casa, líneas alternas y la línea principal de la NFL. |
+| `jornada.py` | Opciones de "Una por partido" (ganador, hándicap y total con momio real) y la segunda opinión de Kalshi y Polymarket. |
+| `pruebas/una_por_partido.mjs` | Prueba de ese armador contra fuerza bruta (`node pruebas/una_por_partido.mjs`). |
 | `props_odds.py` | Momios reales de jugadores con The Odds API (opcional, solo si pones la clave). |
 | `avisos.py` | Telegram. |
 | `servidor.py` | Servidor local: guarda apuestas, Stats/IA y el botón Actualizar. |
@@ -248,10 +251,25 @@ Carpetas:
 
 Arriba en la pestaña Parlays: $10 para cobrar $2,000 o más, con puros momios negativos y partidos que terminan antes de la NBA. `tarde.py` junta las patas y la página elige la combinación más probable que llega a la meta; se rearma sola cuando empieza un partido. Lo que ESPN no trae (Euroliga) se agrega en `datos/tarde.json`. El bono de Playdoit (25% con 9 patas, 35% con 10 o más) es lo que dio el 2 dic: si cambia, está en `bonoTarde` de la plantilla.
 
+## Una por partido (23 dic)
+
+Pestaña Parlays, botón **Una por partido**. Sirve para el boleto largo de una jornada (por ejemplo, los 15 partidos de NBA de hoy, $10 para cobrar $10,000).
+
+- **Qué escoge:** de cada partido, una apuesta de ganador, hándicap o total con momio real. Nada de jugadores: la casa se queda con más (k≈1.09–1.11 contra k≈1.07) y en 15 patas se nota. El 23 dic, a mano, 1,000x salía en 1 de cada ~1,800 con las patas del armador normal y en 1 de cada ~1,420 con estas.
+- **Es exacto:** de todas las combinaciones que llegan a la paga, sale la más probable (`mejorJornada` en `plantilla.html`). Es programación dinámica: máxima suma de ln(probabilidad) con suma de ln(pago) ≥ ln(meta), una opción por partido. Tarda milésimas de segundo, así que se rearma mientras escribes.
+- **Probabilidad:** la de la casa sin su comisión (método de potencia), más el Pago Anticipado si tu casa lo tiene. En NBA se promedia con Kalshi y Polymarket. La historia de los equipos no entra. Es la misma que ves al cargarlo en Mi parlay.
+- **Líneas enteras** (total 224, hándicap -7) no entran: si cae exacto se anula la pata y el boleto ya no llega a la meta.
+- **Kalshi y Polymarket** (solo NBA): segunda opinión en cada pata y en el total; en amarillo, las patas donde no coinciden con la casa por 3 puntos o más. Los dos juntos pesan lo mismo que la casa. Por qué se promedia: el 23 dic a las 15:36, a 1,000x, el boleto escogido solo con la casa salía en 1 de cada 1,444 según la casa y 1 de cada 1,701 según ellos; con el promedio, 1,506 y 1,275. Se piden en cada corrida (`jornada.py`), no desde la página, porque Kalshi rechaza las consultas de una página web. Si uno falla, el boleto sale igual.
+- **Por si tu casa paga menos:** dice cuánto más bajo puede salir el momio total sin perder la meta, y sugiere el cambio de UNA pata que lo compensa perdiendo lo menos posible de probabilidad (cuenta ~1% menos por pata: ~14% con 15). Si paga mucho menos, sube «Quiero cobrar» y se rearma completo.
+- **×** quita esa opción y rearma con otra del mismo partido. **Cargar en mi parlay** lo pasa completo: ahí pones los momios de tu casa y lo registras con «Lo metí»; se califica solo.
+- El bono de Playdoit (25% con 9 patas, 35% con 10 o más) no se cuenta para llegar a la meta; sale aparte cuánto sería.
+- Lo que eliges se guarda en el navegador (`parlay_una_v1`).
+- **Prueba:** `node pruebas/una_por_partido.mjs`. Compara el armador de la página contra fuerza bruta en 600 jornadas inventadas y en las de verdad de `PARLAYS.html`. Córrela si cambias esa parte de la plantilla.
+
 ## Versión para la gente (3 dic)
 
 Hay dos versiones para compartir: la de los compas (con clave, igual que siempre) y la de la gente (`gente/index.html`): abierta, con aviso de +18, sin fotos ni escudos (siglas con el color del equipo), sin apuestas, sin el parlay de la tarde y sin nombre de nadie. Arranca sin casa elegida.
 
 - Armarla con lo último que bajaste: `python publicar.py`. Verla: `python -m http.server 8767 --bind 127.0.0.1 -d gente` y abrir http://127.0.0.1:8767
-- **En línea: ya no** (20 dic: https://parlays-gente.vercel.app responde 404, el proyecto `parlays-gente` de Vercel ya no existe). La Action sigue subiendo la rama `sitio-gente` en cada corrida mientras exista la variable `PUBLICAR_GENTE`; para volver a publicarla basta crear otra vez el proyecto de Vercel sobre esa rama.
-- **Apagarla del todo:** `gh variable delete PUBLICAR_GENTE -R JFStudio-MX/parlays-compas` (deja de armarse y de subirse).
+- **En línea: ya no** (20 dic: https://parlays-gente.vercel.app responde 404, el proyecto `parlays-gente` de Vercel ya no existe). La variable `PUBLICAR_GENTE` se borró ese mismo día, así que la Action ya no arma ni sube la rama `sitio-gente`. Para volver a publicarla: `gh variable set PUBLICAR_GENTE -b si -R JFStudio-MX/parlays-compas` y crear otra vez el proyecto de Vercel sobre esa rama (ojo: cada subida cuenta para el límite de 100 despliegues al día).
+- **Apagarla otra vez:** `gh variable delete PUBLICAR_GENTE -R JFStudio-MX/parlays-compas` (deja de armarse y de subirse).
